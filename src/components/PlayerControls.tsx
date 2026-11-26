@@ -1,4 +1,5 @@
 import { parseTimeInput as parseFlexibleTime, correctTimeEndpoint } from '../utils/timeInput';
+import { clampWaveformZoom } from '../utils/waveformZoom';
 import { Play, Pause, SquareSquare, RotateCcw, Volume1, Repeat, Settings2, Clock3, SkipBack, SkipForward, ArrowRight, ArrowLeft, ArrowDown, ChevronUp, ChevronDown } from 'lucide-react';
 import { memo, useState, useRef, useEffect, useCallback } from 'react';
 import WaveSurfer from 'wavesurfer.js';
@@ -266,6 +267,13 @@ export const PlayerControls = memo(function PlayerControls({
     }
     setLocalZoomLevel((previous) => previous === nextZoomLevel ? previous : nextZoomLevel);
   }, []);
+
+  const setWaveformZoom = useCallback((nextZoomLevel: number) => {
+    const clamped = clampWaveformZoom(nextZoomLevel, minZoom);
+    hasUserAdjustedZoomRef.current = true;
+    wavesurfer.current?.zoom(clamped);
+    applyZoomLevel(clamped);
+  }, [applyZoomLevel, minZoom]);
 
   useEffect(() => {
     durationRef.current = duration;
@@ -671,13 +679,8 @@ export const PlayerControls = memo(function PlayerControls({
         rafId = null;
         if (!wavesurfer.current || !isWaveformReady) return;
 
-        const currentZoom = zoomLevel; // use React state as source of truth
         const zoomFactor = e.deltaY < 0 ? 1.2 : 0.8;
-        const newZoom = Math.max(minZoom, Math.min(1000, currentZoom * zoomFactor));
-
-        hasUserAdjustedZoomRef.current = true;
-        applyZoomLevel(newZoom);
-        wavesurfer.current.zoom(newZoom);
+        setWaveformZoom(zoomLevel * zoomFactor);
       });
     };
 
@@ -688,7 +691,7 @@ export const PlayerControls = memo(function PlayerControls({
       }
       container.removeEventListener('wheel', handleWheel);
     };
-  }, [applyZoomLevel, isWaveformReady, minZoom, zoomLevel]);
+  }, [isWaveformReady, setWaveformZoom, zoomLevel]);
 
   // Update WaveSurfer playback rate
   useEffect(() => {
@@ -1918,60 +1921,25 @@ export const PlayerControls = memo(function PlayerControls({
 
           {!compactMobile && (
           <div className="flex items-center gap-1.5 p-1 rounded-full" style={{ backgroundColor: `${secondaryThemeColor}12`, border: `1px solid ${secondaryThemeColor}22`, boxShadow: `0 2px 10px ${secondaryThemeColor}14` }}>
-            <ZoomOut size={14} className="opacity-50 cursor-pointer hover:opacity-100" onClick={() => {
-              const z = Math.max(minZoom, zoomLevel * 0.8);
-              hasUserAdjustedZoomRef.current = true;
-              if (wavesurfer.current) {
-                wavesurfer.current.zoom(z);
-              }
-              applyZoomLevel(z);
-            }} />
+            <ZoomOut size={14} className="opacity-50 cursor-pointer hover:opacity-100" onClick={() => setWaveformZoom(zoomLevel * 0.8)} />
             <input
               ref={zoomRangeRef}
-              type="range" min={minZoom} max="1000"
+              type="range" min={minZoom} max="1000" step="any"
               defaultValue={zoomLevel}
-              onChange={e => {
-                const z = Number(e.target.value);
-                hasUserAdjustedZoomRef.current = true;
-                if (wavesurfer.current) {
-                  wavesurfer.current.zoom(z);
-                }
-                applyZoomLevel(z);
-              }}
+              onChange={e => setWaveformZoom(Number(e.target.value))}
               className="w-16 h-1" style={{ accentColor: secondaryThemeColor }}
             />
-            <ZoomIn size={14} className="opacity-50 cursor-pointer hover:opacity-100" onClick={() => {
-              const z = Math.min(1000, zoomLevel * 1.2);
-              hasUserAdjustedZoomRef.current = true;
-              if (wavesurfer.current) {
-                wavesurfer.current.zoom(z);
-              }
-              applyZoomLevel(z);
-            }} />
+            <ZoomIn size={14} className="opacity-50 cursor-pointer hover:opacity-100" onClick={() => setWaveformZoom(zoomLevel * 1.2)} />
           </div>
           )}
 
           {compactMobile && (
             <div className="flex items-center gap-1 p-1 rounded-md shrink-0" style={{ backgroundColor: `${secondaryThemeColor}12`, border: `1px solid ${secondaryThemeColor}22` }}>
-              <ZoomOut size={11} className="opacity-60 cursor-pointer hover:opacity-100 shrink-0" onClick={() => {
-                const z = Math.max(minZoom, zoomLevel * 0.8);
-                hasUserAdjustedZoomRef.current = true;
-                if (wavesurfer.current) {
-                  wavesurfer.current.zoom(z);
-                }
-                applyZoomLevel(z);
-              }} />
+              <ZoomOut size={11} className="opacity-60 cursor-pointer hover:opacity-100 shrink-0" onClick={() => setWaveformZoom(zoomLevel * 0.8)} />
               <div className="text-[0.5625rem] font-mono leading-none min-w-[28px] text-center" style={{ color: uiTheme.textMuted }}>
                 {Math.round((zoomLevel / 50) * 10) / 10}x
               </div>
-              <ZoomIn size={11} className="opacity-60 cursor-pointer hover:opacity-100 shrink-0" onClick={() => {
-                const z = Math.min(1000, zoomLevel * 1.2);
-                hasUserAdjustedZoomRef.current = true;
-                if (wavesurfer.current) {
-                  wavesurfer.current.zoom(z);
-                }
-                applyZoomLevel(z);
-              }} />
+              <ZoomIn size={11} className="opacity-60 cursor-pointer hover:opacity-100 shrink-0" onClick={() => setWaveformZoom(zoomLevel * 1.2)} />
             </div>
           )}
 

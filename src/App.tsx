@@ -1,5 +1,6 @@
 import { isNumberEditing } from './utils/inputSession';
 import { handleAvatarError } from './utils/avatarFallback';
+import { clampWaveformZoom } from './utils/waveformZoom';
 import { Toast, type ToastType } from './components/ui/Toast';
 import { Dialog } from './components/ui/Dialog';
 import { hasOpenDialog } from './utils/dialogStack';
@@ -610,7 +611,7 @@ const sanitizeProjectConfig = (parsed: any) => {
       settingsPosition: parsed?.ui?.settingsPosition === 'left' ? 'left' : 'right',
       uiFontScale: typeof parsed?.ui?.uiFontScale === 'number' && Number.isFinite(parsed.ui.uiFontScale) ? Math.max(0.8, Math.min(1.4, parsed.ui.uiFontScale)) : DEFAULT_UI_CONFIG.uiFontScale,
       audioVolume: typeof parsed?.ui?.audioVolume === 'number' && Number.isFinite(parsed.ui.audioVolume) ? Math.max(0, Math.min(1, parsed.ui.audioVolume)) : DEFAULT_UI_CONFIG.audioVolume,
-      waveformZoomLevel: typeof parsed?.ui?.waveformZoomLevel === 'number' && Number.isFinite(parsed.ui.waveformZoomLevel) ? Math.max(10, Math.min(1000, parsed.ui.waveformZoomLevel)) : 50,
+      waveformZoomLevel: typeof parsed?.ui?.waveformZoomLevel === 'number' && Number.isFinite(parsed.ui.waveformZoomLevel) ? clampWaveformZoom(parsed.ui.waveformZoomLevel) : 50,
       exportFilenameEditorMode: readExportPreferences(parsed).filenameEditorMode,
       exportPreferences: readExportPreferences(parsed),
       subtitlePanelCompactMode: parsed?.ui?.subtitlePanelCompactMode === true,
@@ -1402,11 +1403,11 @@ function App() {
   const [projectAssetsCacheEnabled, setProjectAssetsCacheEnabled, projectAssetsCacheEnabledRef] = useLiveState(() => config.ui?.projectAssetsCacheEnabled ?? DEFAULT_UI_CONFIG.projectAssetsCacheEnabled);
   const [proxyState, setProxyState, proxyStateRef] = useLiveState(() => config.ui?.proxy ?? DEFAULT_UI_CONFIG.proxy);
   const persistedAudioVolume = Number(config.ui?.audioVolume ?? DEFAULT_UI_CONFIG.audioVolume);
-  const persistedWaveformZoomLevel = Number(config.ui?.waveformZoomLevel ?? DEFAULT_UI_CONFIG.waveformZoomLevel);
+  const persistedWaveformZoomLevel = clampWaveformZoom(Number(config.ui?.waveformZoomLevel ?? DEFAULT_UI_CONFIG.waveformZoomLevel));
   const [uiFontScale, setUiFontScale, uiFontScaleRef] = useLiveState(() => Number(config.ui?.uiFontScale ?? DEFAULT_UI_CONFIG.uiFontScale));
   const [exportFilenameEditorMode, setExportFilenameEditorMode, exportFilenameEditorModeRef] = useLiveState<'simple' | 'advanced'>(() => config.ui?.exportFilenameEditorMode === 'advanced' ? 'advanced' : 'simple');
   const [audioVolume, setAudioVolume, audioVolumeRef] = useLiveState(() => persistedAudioVolume);
-  const [waveformZoomLevel, setWaveformZoomLevel, waveformZoomLevelRef] = useLiveState(() => Number(config.ui?.waveformZoomLevel ?? 50));
+  const [waveformZoomLevel, setWaveformZoomLevel, waveformZoomLevelRef] = useLiveState(() => persistedWaveformZoomLevel);
   const [showSettings, setShowSettings] = useState(false);
   const [showSubtitlePanel, setShowSubtitlePanel] = useState(true);
   const [subtitlePanelCompactMode, setSubtitlePanelCompactMode, subtitlePanelCompactModeRef] = useLiveState(() => Boolean(config.ui?.subtitlePanelCompactMode));
@@ -1811,7 +1812,7 @@ function App() {
     setSettingsPosition(snapshot.config.ui.settingsPosition);
     setUiFontScale(snapshot.config.ui.uiFontScale);
     setAudioVolume(snapshot.config.ui.audioVolume);
-    setWaveformZoomLevel(snapshot.config.ui.waveformZoomLevel);
+    setWaveformZoomLevel(clampWaveformZoom(Number(snapshot.config.ui.waveformZoomLevel ?? DEFAULT_UI_CONFIG.waveformZoomLevel)));
     setExportFilenameEditorMode(snapshot.config.ui.exportFilenameEditorMode);
     setExportOutputPath(readExportPreferences(snapshot.config).outputPath);
     setSubtitlePanelCompactMode(snapshot.config.ui.subtitlePanelCompactMode);
@@ -2952,7 +2953,7 @@ const [previewScale, setPreviewScale] = useState(1);
       proxy: ui.proxy || '',
       settingsPosition: ui.settingsPosition,
       uiFontScale: Number(ui.uiFontScale ?? DEFAULT_UI_CONFIG.uiFontScale),
-      waveformZoomLevel: Number(ui.waveformZoomLevel ?? DEFAULT_UI_CONFIG.waveformZoomLevel),
+      waveformZoomLevel: clampWaveformZoom(Number(ui.waveformZoomLevel ?? DEFAULT_UI_CONFIG.waveformZoomLevel)),
       exportFilenameEditorMode: ui.exportFilenameEditorMode === 'advanced' ? 'advanced' : 'simple',
       subtitlePanelCompactMode: Boolean(ui.subtitlePanelCompactMode),
       recentProject: ui.recentProject,
@@ -2977,7 +2978,10 @@ const [previewScale, setPreviewScale] = useState(1);
     setProxyState((prev: string) => (prev === (ui.proxy || '') ? prev : (ui.proxy || '')));
     setSettingsPosition((prev: 'left' | 'right') => (prev === ui.settingsPosition ? prev : ui.settingsPosition));
     setUiFontScale((prev: number) => (prev === Number(ui.uiFontScale ?? DEFAULT_UI_CONFIG.uiFontScale) ? prev : Number(ui.uiFontScale ?? DEFAULT_UI_CONFIG.uiFontScale)));
-    setWaveformZoomLevel((prev: number) => (prev === Number(ui.waveformZoomLevel ?? DEFAULT_UI_CONFIG.waveformZoomLevel) ? prev : Number(ui.waveformZoomLevel ?? DEFAULT_UI_CONFIG.waveformZoomLevel)));
+    setWaveformZoomLevel((prev: number) => {
+      const next = clampWaveformZoom(Number(ui.waveformZoomLevel ?? DEFAULT_UI_CONFIG.waveformZoomLevel));
+      return prev === next ? prev : next;
+    });
     setExportFilenameEditorMode((prev: 'simple' | 'advanced') => {
       const next = ui.exportFilenameEditorMode === 'advanced' ? 'advanced' : 'simple';
       return prev === next ? prev : next;
@@ -3286,7 +3290,7 @@ const [previewScale, setPreviewScale] = useState(1);
   }, [audioVolume, previewHistoryChange]);
 
   const handleWaveformZoomLevelChangeTracked = useCallback((value: number) => {
-    const nextZoomLevel = Math.max(10, Math.min(1000, Number(value.toFixed(2))));
+    const nextZoomLevel = Number(clampWaveformZoom(value).toFixed(4));
     if (waveformZoomLevel === nextZoomLevel) {
       return;
     }
