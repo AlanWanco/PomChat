@@ -16,7 +16,7 @@ jobs:
       matrix:
         include:
           - name: macos-arm64
-            runner: macos-14
+            runner: macos-15
             build_args: --mac dmg --arm64
             artifact_glob: release/*.dmg
             artifact_name: macos-arm64-installer

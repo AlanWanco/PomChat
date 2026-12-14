@@ -72,7 +72,7 @@ jobs:
       matrix:
         include:
           - name: macos-arm64
-            runner: macos-14
+            runner: macos-15
             build_args: --mac zip dmg --arm64
             artifact_glob: release/*
           - name: windows-x64
