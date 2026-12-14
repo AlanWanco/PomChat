@@ -120,6 +120,89 @@ const getBackgroundVideoTranscodeDir = () => {
   return dir;
 };
 
+const getRemotionBundleCacheDir = () => {
+  const dir = path.join(os.homedir(), '.config', 'pomchat', 'cache', 'remotion-bundles');
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+};
+
+const getRemotionCompositorCacheDir = () => {
+  const dir = path.join(os.homedir(), '.config', 'pomchat', 'cache', 'remotion-compositor-bin');
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+};
+
+const pruneCacheSubdirs = (parentDir, keepName, maxKeep = 2) => {
+  try {
+    const now = Date.now();
+    const entries = fs.readdirSync(parentDir, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && entry.name !== keepName)
+      .map((entry) => {
+        const fullPath = path.join(parentDir, entry.name);
+        let mtimeMs = 0;
+        try { mtimeMs = fs.statSync(fullPath).mtimeMs; } catch (_error) { /* ignore */ }
+        return { name: entry.name, fullPath, mtimeMs, isTemp: entry.name.includes('.tmp-') };
+      });
+    for (const entry of entries) {
+      if (entry.isTemp && now - entry.mtimeMs > 10 * 60 * 1000) {
+        fs.rmSync(entry.fullPath, { recursive: true, force: true });
+      }
+    }
+    const stableEntries = entries
+      .filter((entry) => !entry.isTemp)
+      .sort((a, b) => b.mtimeMs - a.mtimeMs);
+    for (const entry of stableEntries.slice(Math.max(0, maxKeep - 1))) {
+      fs.rmSync(entry.fullPath, { recursive: true, force: true });
+    }
+  } catch (_error) {
+    // Cache pruning is best-effort only.
+  }
+};
+
+const parseFfmpegFraction = (value) => {
+  if (typeof value !== 'string' || !value.trim()) return null;
+  const [numStr, denStr] = value.split('/');
+  const num = Number(numStr);
+  const den = denStr !== undefined ? Number(denStr) : 1;
+  if (!Number.isFinite(num) || !Number.isFinite(den) || den === 0) return null;
+  return num / den;
+};
+
+const canSkipBackgroundVideoTranscode = (videoPath, binariesDirectory, normalizedFps, trimStart, trimDuration) => {
+  if (trimStart > 0.001 || path.extname(videoPath).toLowerCase() !== '.mp4') {
+    return null;
+  }
+  try {
+    const raw = execFileSync(resolveFfprobeBinary(binariesDirectory), [
+      '-v', 'error',
+      '-select_streams', 'v:0',
+      '-show_entries', 'stream=codec_name,pix_fmt,width,height,r_frame_rate,avg_frame_rate:format=duration',
+      '-of', 'json',
+      videoPath,
+    ], { stdio: ['ignore', 'pipe', 'pipe'] }).toString();
+    const parsed = JSON.parse(raw);
+    const stream = Array.isArray(parsed?.streams) ? parsed.streams[0] : null;
+    if (!stream) return null;
+    if (stream.codec_name !== 'h264' || stream.pix_fmt !== 'yuv420p') return null;
+    if (!Number.isInteger(stream.width) || !Number.isInteger(stream.height) || stream.width % 2 !== 0 || stream.height % 2 !== 0) {
+      return null;
+    }
+    const rFps = parseFfmpegFraction(stream.r_frame_rate);
+    const avgFps = parseFfmpegFraction(stream.avg_frame_rate);
+    if (rFps === null || avgFps === null) return null;
+    if (Math.abs(rFps - normalizedFps) > 0.05 || Math.abs(avgFps - normalizedFps) > 0.05) {
+      return null;
+    }
+    const duration = Number(parsed?.format?.duration);
+    if (trimDuration !== null && (!Number.isFinite(duration) || Math.abs(duration - trimDuration) > 0.5)) {
+      return null;
+    }
+    return { duration: Number.isFinite(duration) ? duration : null };
+  } catch (_error) {
+    return null;
+  }
+};
+
 const resolveLocalMediaPath = (value) => {
   if (!value) return null;
   if (/^file:/i.test(value)) {
@@ -371,6 +454,12 @@ const normalizeBackgroundVideoForRender = (videoPath, binariesDirectory, fps, ex
     return { path: outputPath, trimmedToExportRange: Boolean(trimDuration), duration: trimDuration };
   }
 
+  const directMatch = canSkipBackgroundVideoTranscode(videoPath, binariesDirectory, normalizedFps, trimStart, trimDuration);
+  if (directMatch) {
+    return { path: videoPath, trimmedToExportRange: false, duration: directMatch.duration };
+  }
+
+  const tempOutputPath = `${outputPath}.tmp-${process.pid}-${Date.now()}.mp4`;
   try {
     const command = [
       '-y',
@@ -386,11 +475,20 @@ const normalizeBackgroundVideoForRender = (videoPath, binariesDirectory, fps, ex
       '-crf', '18',
       '-vsync', 'cfr',
       '-video_track_timescale', String(normalizedFps * 1000),
-      outputPath,
+      tempOutputPath,
     ];
     execFileSync(resolveFfmpegBinary(binariesDirectory), command, { stdio: 'ignore' });
+    try {
+      fs.renameSync(tempOutputPath, outputPath);
+    } catch (renameError) {
+      fs.rmSync(tempOutputPath, { force: true });
+      if (!fs.existsSync(outputPath)) {
+        throw renameError;
+      }
+    }
     return { path: outputPath, trimmedToExportRange: Boolean(trimDuration), duration: trimDuration };
   } catch (_error) {
+    fs.rmSync(tempOutputPath, { force: true });
     return { path: videoPath, trimmedToExportRange: false, duration: null };
   }
 };
@@ -607,11 +705,13 @@ const prepareInputProps = (config, mediaServer, binariesDirectory) => {
 const ENCODING_PROGRESS_START = 0.1;
 const ENCODING_PROGRESS_END = 0.95;
 
+const DEFAULT_MAX_RENDER_CONCURRENCY = 8;
+
 const getRenderConcurrency = (requestedConcurrency) => {
   const cpuCount = typeof os.availableParallelism === 'function' ? os.availableParallelism() : os.cpus().length;
   const maxConcurrency = Math.max(1, cpuCount);
   if (typeof requestedConcurrency !== 'number' || !Number.isFinite(requestedConcurrency)) {
-    return maxConcurrency;
+    return Math.min(maxConcurrency, DEFAULT_MAX_RENDER_CONCURRENCY);
   }
   return Math.max(1, Math.min(maxConcurrency, Math.round(requestedConcurrency)));
 };
@@ -630,50 +730,119 @@ const patchMacCompositorBinaries = () => {
     : '@remotion/compositor-darwin-x64/package.json';
   const pkgJsonPath = require.resolve(compositorPkgName);
   const sourceDir = path.dirname(pkgJsonPath);
-  const hash = crypto.createHash('sha1').update(sourceDir).digest('hex').slice(0, 8);
-  const tempRoot = fs.realpathSync.native ? fs.realpathSync.native(os.tmpdir()) : fs.realpathSync(os.tmpdir());
-  const targetDir = path.join(tempRoot, `pomchat-remotion-bin-${process.arch}-${hash}-${process.pid}`);
+  let compositorVersion = 'unknown';
+  try {
+    compositorVersion = String(JSON.parse(fs.readFileSync(pkgJsonPath, 'utf8')).version || 'unknown').replace(/[^a-zA-Z0-9._-]/g, '_');
+  } catch (_error) {
+    // Fall back to source-dir + binary stat hash.
+  }
+  const hashInput = [sourceDir, compositorVersion];
+  for (const binary of ['ffmpeg', 'ffprobe', 'remotion']) {
+    const binaryPath = path.join(sourceDir, binary);
+    try {
+      const stat = fs.statSync(binaryPath);
+      hashInput.push(`${binary}:${stat.size}:${stat.mtimeMs}`);
+    } catch (_error) {
+      hashInput.push(`${binary}:missing`);
+    }
+  }
+  const hash = crypto.createHash('sha1').update(hashInput.join('|')).digest('hex').slice(0, 12);
+  const cacheRoot = getRemotionCompositorCacheDir();
+  const dirName = `${process.arch}-${compositorVersion}-${hash}`;
+  const targetDir = path.join(cacheRoot, dirName);
   const marker = path.join(targetDir, '.patched-v2');
 
   if (!fs.existsSync(marker)) {
-    fs.rmSync(targetDir, { recursive: true, force: true });
-    fs.mkdirSync(path.dirname(targetDir), { recursive: true });
-    fs.cpSync(sourceDir, targetDir, { recursive: true });
+    const stagingDir = path.join(cacheRoot, `${dirName}.tmp-${process.pid}-${Date.now()}`);
+    try {
+      fs.rmSync(stagingDir, { recursive: true, force: true });
+      fs.cpSync(sourceDir, stagingDir, { recursive: true });
 
-    const dylibs = fs.readdirSync(targetDir).filter((name) => name.endsWith('.dylib'));
-    const patchTarget = (filePath) => {
+      const dylibs = fs.readdirSync(stagingDir).filter((name) => name.endsWith('.dylib'));
+      const patchTarget = (filePath) => {
+        dylibs.forEach((libName) => {
+          execFileSync('install_name_tool', ['-change', libName, `@loader_path/${libName}`, filePath]);
+        });
+      };
+
       dylibs.forEach((libName) => {
-        execFileSync('install_name_tool', ['-change', libName, `@loader_path/${libName}`, filePath]);
+        const dylibPath = path.join(stagingDir, libName);
+        execFileSync('install_name_tool', ['-id', `@loader_path/${libName}`, dylibPath]);
+        patchTarget(dylibPath);
       });
-    };
 
-    dylibs.forEach((libName) => {
-      const dylibPath = path.join(targetDir, libName);
-      execFileSync('install_name_tool', ['-id', `@loader_path/${libName}`, dylibPath]);
-      patchTarget(dylibPath);
-    });
+      ['ffmpeg', 'ffprobe', 'remotion'].forEach((binary) => {
+        const binaryPath = path.join(stagingDir, binary);
+        patchTarget(binaryPath);
+      });
 
-    ['ffmpeg', 'ffprobe', 'remotion'].forEach((binary) => {
-      const binaryPath = path.join(targetDir, binary);
-      patchTarget(binaryPath);
-    });
+      const signTarget = (filePath) => {
+        execFileSync('codesign', ['--force', '--sign', '-', '--timestamp=none', filePath]);
+      };
 
-    const signTarget = (filePath) => {
-      execFileSync('codesign', ['--force', '--sign', '-', '--timestamp=none', filePath]);
-    };
+      dylibs.forEach((libName) => {
+        signTarget(path.join(stagingDir, libName));
+      });
+      ['ffmpeg', 'ffprobe', 'remotion'].forEach((binary) => {
+        signTarget(path.join(stagingDir, binary));
+      });
 
-    dylibs.forEach((libName) => {
-      signTarget(path.join(targetDir, libName));
-    });
-    ['ffmpeg', 'ffprobe', 'remotion'].forEach((binary) => {
-      signTarget(path.join(targetDir, binary));
-    });
-
-    fs.writeFileSync(marker, 'ok');
+      fs.writeFileSync(path.join(stagingDir, '.patched-v2'), 'ok');
+      try {
+        fs.renameSync(stagingDir, targetDir);
+      } catch (renameError) {
+        fs.rmSync(stagingDir, { recursive: true, force: true });
+        if (!fs.existsSync(marker)) {
+          throw renameError;
+        }
+      }
+      pruneCacheSubdirs(cacheRoot, dirName, 2);
+    } catch (error) {
+      fs.rmSync(stagingDir, { recursive: true, force: true });
+      throw error;
+    }
   }
 
   cachedPatchedBinariesDir = targetDir;
   return cachedPatchedBinariesDir;
+};
+
+const computeRemotionBundleFingerprint = (entryPoint) => {
+  const appBaseDir = path.resolve(path.dirname(entryPoint), '..', '..');
+  const hash = crypto.createHash('sha1');
+  hash.update(`v1|${entryPoint}|${process.platform}|${process.arch}`);
+
+  const hashFile = (filePath) => {
+    try {
+      const stat = fs.statSync(filePath);
+      if (stat.isFile()) {
+        hash.update(`|${path.relative(appBaseDir, filePath)}:${stat.size}:${stat.mtimeMs}`);
+      }
+    } catch (_error) {
+      // Ignore optional paths.
+    }
+  };
+
+  const hashTree = (dirPath) => {
+    if (!fs.existsSync(dirPath)) return;
+    const entries = fs.readdirSync(dirPath, { withFileTypes: true })
+      .sort((a, b) => a.name.localeCompare(b.name));
+    for (const entry of entries) {
+      const fullPath = path.join(dirPath, entry.name);
+      if (entry.isDirectory()) {
+        hashTree(fullPath);
+      } else if (entry.isFile()) {
+        hashFile(fullPath);
+      }
+    }
+  };
+
+  hashFile(path.join(appBaseDir, 'package.json'));
+  hashFile(path.join(appBaseDir, 'src', 'fontPresets.ts'));
+  hashTree(path.join(appBaseDir, 'src', 'remotion'));
+  hashTree(path.join(appBaseDir, 'src', 'components', 'chat'));
+
+  return hash.digest('hex').slice(0, 16);
 };
 
 const getBundle = async (bundleFn) => {
@@ -693,10 +862,43 @@ const getBundle = async (bundleFn) => {
       throw new Error(`Remotion entry not found. Tried: ${candidates.join(', ')}`);
     }
 
-    cachedBundle = bundleFn({
-      entryPoint,
-      onProgress: () => undefined,
-    });
+    const cacheRoot = getRemotionBundleCacheDir();
+    const fingerprint = computeRemotionBundleFingerprint(entryPoint);
+    const dirName = `bundle-${fingerprint}`;
+    const targetDir = path.join(cacheRoot, dirName);
+    const readyMarker = path.join(targetDir, '.bundle-ready');
+    const indexHtml = path.join(targetDir, 'index.html');
+
+    if (fs.existsSync(readyMarker) && fs.existsSync(indexHtml)) {
+      cachedBundle = Promise.resolve(targetDir);
+      return cachedBundle;
+    }
+
+    const stagingDir = path.join(cacheRoot, `${dirName}.tmp-${process.pid}-${Date.now()}`);
+    cachedBundle = (async () => {
+      try {
+        const builtDir = await bundleFn({
+          entryPoint,
+          outDir: stagingDir,
+          onProgress: () => undefined,
+        });
+        fs.writeFileSync(path.join(builtDir, '.bundle-ready'), 'ok');
+        try {
+          fs.renameSync(builtDir, targetDir);
+        } catch (renameError) {
+          fs.rmSync(builtDir, { recursive: true, force: true });
+          if (!fs.existsSync(readyMarker) || !fs.existsSync(indexHtml)) {
+            throw renameError;
+          }
+        }
+        pruneCacheSubdirs(cacheRoot, dirName, 2);
+        return targetDir;
+      } catch (error) {
+        fs.rmSync(stagingDir, { recursive: true, force: true });
+        cachedBundle = null;
+        throw error;
+      }
+    })();
   }
 
   return cachedBundle;
@@ -705,7 +907,7 @@ const getBundle = async (bundleFn) => {
 const runRender = async (config) => {
   const startedAt = Date.now();
   const { bundle } = requirePackagedModule('@remotion/bundler', 'dist/index.js');
-  const { renderMedia, selectComposition, makeCancelSignal } = requirePackagedModule('@remotion/renderer', 'dist/index.js');
+  const { renderMedia, selectComposition, makeCancelSignal, openBrowser } = requirePackagedModule('@remotion/renderer', 'dist/index.js');
   const { cancelSignal, cancel } = makeCancelSignal();
   activeCancel = cancel;
   if (cancelRequested) {
@@ -908,129 +1110,147 @@ const runRender = async (config) => {
       diagnostics.attempts.push(attempt);
       activeAttempt = attempt;
 
-      sendProgress(0.08, 'Resolving composition');
-      const compositionStartedAt = Date.now();
-      const composition = await selectComposition({
-        serveUrl,
-        id: 'PodchatRender',
-        inputProps,
+      sendProgress(0.06, 'Launching browser');
+      const browserStartedAt = Date.now();
+      const browser = await openBrowser('chrome', {
+        browserExecutable,
+        chromiumOptions: {
+          disableWebSecurity: true,
+          gl: strategy.gl,
+        },
         logLevel: 'error',
-        onLog: collectRemotionLog,
-        binariesDirectory,
-        browserExecutable,
-        chromiumOptions: {
-          disableWebSecurity: true,
-          gl: strategy.gl,
-        },
       });
-      attempt.phaseMs.composition = Date.now() - compositionStartedAt;
+      attempt.phaseMs.browser = Date.now() - browserStartedAt;
 
-      sendProgress(ENCODING_PROGRESS_START, isMovAlpha ? 'Encoding MOV alpha (FFmpeg)' : isWebmAlpha ? 'Encoding WebM alpha (FFmpeg)' : 'Encoding video (FFmpeg)');
-      const qualityOptions = strategy.hardwareAcceleration === 'disable' && !isAlphaExport
-        ? {
-            x264Preset: config.x264Preset || 'veryfast',
-            crf: config.crf || 20,
-          }
-        : !isAlphaExport
+      try {
+        sendProgress(0.08, 'Resolving composition');
+        const compositionStartedAt = Date.now();
+        const composition = await selectComposition({
+          serveUrl,
+          id: 'PodchatRender',
+          inputProps,
+          puppeteerInstance: browser,
+          logLevel: 'error',
+          onLog: collectRemotionLog,
+          binariesDirectory,
+          browserExecutable,
+          chromiumOptions: {
+            disableWebSecurity: true,
+            gl: strategy.gl,
+          },
+        });
+        attempt.phaseMs.composition = Date.now() - compositionStartedAt;
+
+        sendProgress(ENCODING_PROGRESS_START, isMovAlpha ? 'Encoding MOV alpha (FFmpeg)' : isWebmAlpha ? 'Encoding WebM alpha (FFmpeg)' : 'Encoding video (FFmpeg)');
+        const qualityOptions = strategy.hardwareAcceleration === 'disable' && !isAlphaExport
           ? {
-              videoBitrate: `${Math.max(2, Math.round(
-                ({ fast: 6, balance: 10, high: 16 }[config.exportQuality] || 10)
-                * (composition.width * composition.height / (1920 * 1080))
-                * (composition.fps / 30),
-              ))}M`,
+              x264Preset: config.x264Preset || 'veryfast',
+              crf: config.crf || 20,
             }
-          : {};
-      attempt.quality = { ...qualityOptions };
-
-      const renderStartedAt = Date.now();
-      await renderMedia({
-        serveUrl,
-        composition,
-        codec: renderCodec,
-        proResProfile: isMovAlpha ? '4444' : undefined,
-        audioCodec: renderAudioCodec,
-        outputLocation: config.outputPath,
-        inputProps,
-        cancelSignal,
-        overwrite: true,
-        // Warnings and errors remain useful for diagnostics, while verbose frame
-        // progress would otherwise make long-export logs grow by tens of MB.
-        logLevel: 'warn',
-        onLog: collectRemotionLog,
-        ffmpegOverride: ({ type, args }) => {
-          if (Array.isArray(args)) {
-            let videoEncoder = '';
-            for (let index = 0; index < args.length - 1; index += 1) {
-              if (!['-c:v', '-vcodec', '-codec:v'].includes(args[index])) continue;
-              const encoder = args[index + 1];
-              if (typeof encoder !== 'string' || encoder === 'copy') continue;
-              videoEncoder = encoder;
-              if (!attempt.ffmpegVideoEncoders.includes(encoder)) {
-                attempt.ffmpegVideoEncoders.push(encoder);
+          : !isAlphaExport
+            ? {
+                videoBitrate: `${Math.max(2, Math.round(
+                  ({ fast: 6, balance: 10, high: 16 }[config.exportQuality] || 10)
+                  * (composition.width * composition.height / (1920 * 1080))
+                  * (composition.fps / 30),
+                ))}M`,
               }
-              attempt.actualEncoder = encoder;
-              attempt.hardwareAccelerated = isHardwareVideoEncoder(encoder);
-              attempt.encoderSource = 'ffmpegArgs';
-            }
+            : {};
+        attempt.quality = { ...qualityOptions };
 
-            // NVENC/VideoToolbox may prepend encoder delay through B-frames.
-            // The resulting first PTS can be 100 ms, even though the render
-            // starts at frame 0. Disable B-frames for hardware H.264 so the
-            // encoded stream and the final container both start at timestamp 0.
-            if (type === 'pre-stitcher' && renderCodec === 'h264' && isHardwareVideoEncoder(videoEncoder)) {
-              const nextArgs = [...args];
-              const bFrameIndex = nextArgs.findIndex((arg) => arg === '-bf');
-              if (bFrameIndex >= 0 && bFrameIndex + 1 < nextArgs.length) {
-                nextArgs[bFrameIndex + 1] = '0';
-              } else {
-                nextArgs.splice(Math.max(0, nextArgs.length - 1), 0, '-bf', '0');
+        const renderStartedAt = Date.now();
+        await renderMedia({
+          serveUrl,
+          composition,
+          puppeteerInstance: browser,
+          codec: renderCodec,
+          proResProfile: isMovAlpha ? '4444' : undefined,
+          audioCodec: renderAudioCodec,
+          outputLocation: config.outputPath,
+          inputProps,
+          cancelSignal,
+          overwrite: true,
+          // Warnings and errors remain useful for diagnostics, while verbose frame
+          // progress would otherwise make long-export logs grow by tens of MB.
+          logLevel: 'warn',
+          onLog: collectRemotionLog,
+          ffmpegOverride: ({ type, args }) => {
+            if (Array.isArray(args)) {
+              let videoEncoder = '';
+              for (let index = 0; index < args.length - 1; index += 1) {
+                if (!['-c:v', '-vcodec', '-codec:v'].includes(args[index])) continue;
+                const encoder = args[index + 1];
+                if (typeof encoder !== 'string' || encoder === 'copy') continue;
+                videoEncoder = encoder;
+                if (!attempt.ffmpegVideoEncoders.includes(encoder)) {
+                  attempt.ffmpegVideoEncoders.push(encoder);
+                }
+                attempt.actualEncoder = encoder;
+                attempt.hardwareAccelerated = isHardwareVideoEncoder(encoder);
+                attempt.encoderSource = 'ffmpegArgs';
               }
-              return nextArgs;
+
+              // NVENC/VideoToolbox may prepend encoder delay through B-frames.
+              // The resulting first PTS can be 100 ms, even though the render
+              // starts at frame 0. Disable B-frames for hardware H.264 so the
+              // encoded stream and the final container both start at timestamp 0.
+              if (type === 'pre-stitcher' && renderCodec === 'h264' && isHardwareVideoEncoder(videoEncoder)) {
+                const nextArgs = [...args];
+                const bFrameIndex = nextArgs.findIndex((arg) => arg === '-bf');
+                if (bFrameIndex >= 0 && bFrameIndex + 1 < nextArgs.length) {
+                  nextArgs[bFrameIndex + 1] = '0';
+                } else {
+                  nextArgs.splice(Math.max(0, nextArgs.length - 1), 0, '-bf', '0');
+                }
+                return nextArgs;
+              }
             }
-          }
-          return args;
-        },
-        concurrency: getRenderConcurrency(config.renderConcurrency),
-        imageFormat: renderImageFormat,
-        jpegQuality: renderJpegQuality,
-        ...qualityOptions,
-        pixelFormat: renderPixelFormat,
-        binariesDirectory,
-        browserExecutable,
-        chromiumOptions: {
-          disableWebSecurity: true,
-          gl: strategy.gl,
-        },
-        hardwareAcceleration: isAlphaExport ? 'disable' : strategy.hardwareAcceleration,
-        onProgress: ({ progress, stitchStage, renderedFrames, encodedFrames }) => {
-          const normalized = Math.max(0, Math.min(1, progress || 0));
-          const totalFrames = Math.max(1, composition.durationInFrames || 1);
-          const renderedRatio = Math.max(0, Math.min(1, (renderedFrames || 0) / totalFrames));
-          const encodedRatio = Math.max(0, Math.min(1, (encodedFrames || 0) / totalFrames));
+            return args;
+          },
+          concurrency: getRenderConcurrency(config.renderConcurrency),
+          imageFormat: renderImageFormat,
+          jpegQuality: renderJpegQuality,
+          ...qualityOptions,
+          pixelFormat: renderPixelFormat,
+          binariesDirectory,
+          browserExecutable,
+          chromiumOptions: {
+            disableWebSecurity: true,
+            gl: strategy.gl,
+          },
+          hardwareAcceleration: isAlphaExport ? 'disable' : strategy.hardwareAcceleration,
+          onProgress: ({ progress, stitchStage, renderedFrames, encodedFrames }) => {
+            const normalized = Math.max(0, Math.min(1, progress || 0));
+            const totalFrames = Math.max(1, composition.durationInFrames || 1);
+            const renderedRatio = Math.max(0, Math.min(1, (renderedFrames || 0) / totalFrames));
+            const encodedRatio = Math.max(0, Math.min(1, (encodedFrames || 0) / totalFrames));
 
-          let stage = isMovAlpha ? 'Encoding MOV alpha (FFmpeg)' : isWebmAlpha ? 'Encoding WebM alpha (FFmpeg)' : 'Encoding video (FFmpeg)';
-          // Use normalized progress as baseline to avoid long stalls
-          // when encodedFrames updates are sparse on some platforms.
-          let weightedProgress = ENCODING_PROGRESS_START + Math.max(renderedRatio, normalized * 0.55) * (ENCODING_PROGRESS_END - ENCODING_PROGRESS_START) * 0.5;
+            let stage = isMovAlpha ? 'Encoding MOV alpha (FFmpeg)' : isWebmAlpha ? 'Encoding WebM alpha (FFmpeg)' : 'Encoding video (FFmpeg)';
+            // Use normalized progress as baseline to avoid long stalls
+            // when encodedFrames updates are sparse on some platforms.
+            let weightedProgress = ENCODING_PROGRESS_START + Math.max(renderedRatio, normalized * 0.55) * (ENCODING_PROGRESS_END - ENCODING_PROGRESS_START) * 0.5;
 
-          if (stitchStage === 'encoding') {
-            stage = isMovAlpha ? 'Encoding MOV alpha (FFmpeg)' : isWebmAlpha ? 'Encoding WebM alpha (FFmpeg)' : 'Encoding video (FFmpeg)';
-            weightedProgress = ENCODING_PROGRESS_START + Math.max(encodedRatio, normalized) * (ENCODING_PROGRESS_END - ENCODING_PROGRESS_START);
-          } else if (stitchStage === 'muxing') {
-            stage = 'Muxing audio/video';
-            weightedProgress = 0.95 + normalized * 0.03;
-          } else if (normalized >= 0.99) {
-            stage = 'Finalizing video';
-            weightedProgress = 0.98;
-          }
+            if (stitchStage === 'encoding') {
+              stage = isMovAlpha ? 'Encoding MOV alpha (FFmpeg)' : isWebmAlpha ? 'Encoding WebM alpha (FFmpeg)' : 'Encoding video (FFmpeg)';
+              weightedProgress = ENCODING_PROGRESS_START + Math.max(encodedRatio, normalized) * (ENCODING_PROGRESS_END - ENCODING_PROGRESS_START);
+            } else if (stitchStage === 'muxing') {
+              stage = 'Muxing audio/video';
+              weightedProgress = 0.95 + normalized * 0.03;
+            } else if (normalized >= 0.99) {
+              stage = 'Finalizing video';
+              weightedProgress = 0.98;
+            }
 
-          sendProgress(Math.max(ENCODING_PROGRESS_START, Math.min(0.99, weightedProgress)), stage);
-        },
-      });
-      attempt.phaseMs.render = Date.now() - renderStartedAt;
-      attempt.success = true;
+            sendProgress(Math.max(ENCODING_PROGRESS_START, Math.min(0.99, weightedProgress)), stage);
+          },
+        });
+        attempt.phaseMs.render = Date.now() - renderStartedAt;
+        attempt.success = true;
 
-      return composition;
+        return composition;
+      } finally {
+        await browser.close({ silent: true }).catch(() => undefined);
+      }
     };
 
     let composition;

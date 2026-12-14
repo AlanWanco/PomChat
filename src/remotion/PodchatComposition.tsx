@@ -9,6 +9,12 @@ import { decodeAudioVizGrid, type AudioVizGrid } from './audioVizGrid';
 import { buildFontFaceCss, withCjkFontFallback } from '../fontPresets';
 
 const MESSAGE_FALLBACK_COUNT = 32;
+const renderCompositionBubble = ({ outerStyle, contentStyle, children }: { outerStyle: React.CSSProperties; contentStyle: React.CSSProperties; children: React.ReactNode }) => (
+  <div style={outerStyle}>
+    <div style={contentStyle}>{children}</div>
+  </div>
+);
+
 
 /**
  * Fetch the precomputed analysis. Rendering waits for it, and a missing or broken
@@ -312,10 +318,6 @@ export const PodchatComposition: React.FC<PodchatExportInput> = (props) => {
   const { fps, width, height } = useVideoConfig();
   const currentTime = props.exportRange.start + frame / fps;
   const avatarStartFrame = Math.max(0, Math.round(props.exportRange.start * fps));
-  const sortedContent = [...props.content]
-    .filter((item) => item.visible !== false)
-    .sort((a, b) => a.start - b.start || a.end - b.end)
-    .map((item, contentIndex) => ({ ...item, contentIndex }));
   const layoutScale = width / (props.dimensions.width || width);
   const effectiveScale = Math.max(0.35, layoutScale);
   const animationDuration = props.chatLayout?.animationDuration ?? 0.2;
@@ -325,16 +327,18 @@ export const PodchatComposition: React.FC<PodchatExportInput> = (props) => {
   const bottomPadding = (props.chatLayout?.paddingBottom ?? 80) * effectiveScale;
   const chatContentWidth = Math.max(1, width - leftPadding - rightPadding);
   const topFadeHeight = Math.max(20, (props.chatLayout?.topFadeHeight ?? 120) * effectiveScale);
-  const topFadeStyle = props.chatLayout?.topFadeEnabled
-    ? {
-        WebkitMaskImage: `linear-gradient(to bottom, transparent 0px, black ${topFadeHeight}px, black 100%)`,
-        maskImage: `linear-gradient(to bottom, transparent 0px, black ${topFadeHeight}px, black 100%)`,
-        WebkitMaskRepeat: 'no-repeat',
-        maskRepeat: 'no-repeat',
-        WebkitMaskSize: '100% 100%',
-        maskSize: '100% 100%',
-      } as React.CSSProperties
-    : undefined;
+  const topFadeStyle = React.useMemo(() => (
+    props.chatLayout?.topFadeEnabled
+      ? {
+          WebkitMaskImage: `linear-gradient(to bottom, transparent 0px, black ${topFadeHeight}px, black 100%)`,
+          maskImage: `linear-gradient(to bottom, transparent 0px, black ${topFadeHeight}px, black 100%)`,
+          WebkitMaskRepeat: 'no-repeat',
+          maskRepeat: 'no-repeat',
+          WebkitMaskSize: '100% 100%',
+          maskSize: '100% 100%',
+        } as React.CSSProperties
+      : undefined
+  ), [props.chatLayout?.topFadeEnabled, topFadeHeight]);
   const backgroundObjectFit = props.background?.fit === 'contain' || props.background?.fit === 'fill' ? props.background.fit : 'cover';
   const backgroundVideoDurationFrames = typeof props.background?.duration === 'number' && props.background.duration > 0
     ? Math.max(1, Math.round(props.background.duration * fps))
@@ -362,90 +366,208 @@ export const PodchatComposition: React.FC<PodchatExportInput> = (props) => {
     }
   })();
 
-  const appearedBubbleItems = sortedContent.filter((item) => {
-    const speaker = props.speakers[item.speaker];
-    if (!speaker) {
-      return false;
-    }
+  const preparedContent = React.useMemo(() => {
+    const defaultAnimationStyle = props.chatLayout?.animationStyle || 'rise';
+    return [...props.content]
+      .filter((item) => item.visible !== false)
+      .sort((a, b) => a.start - b.start || a.end - b.end)
+      .map((item, contentIndex) => {
+        const speaker = props.speakers[item.speaker];
+        if (!speaker) {
+          return null;
+        }
+        const isAnnotation = speaker.type === 'annotation';
+        const animationStyle = isAnnotation
+          ? (speaker.style?.animationStyle || defaultAnimationStyle)
+          : defaultAnimationStyle;
+        const { appearanceTime, disappearanceTime } = getBubbleAnimationWindow({
+          start: item.start,
+          end: item.end,
+          animationStyle,
+          animationDuration,
+        });
+        return {
+          ...item,
+          contentIndex,
+          speakerId: item.speaker,
+          isAnnotation,
+          animationStyle,
+          appearanceTime,
+          disappearanceTime,
+          bubbleItem: {
+            key: `${contentIndex}`,
+            start: item.start,
+            end: item.end,
+            text: item.text,
+            speakerId: item.speaker,
+          },
+        };
+      })
+      .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
+  }, [props.content, props.speakers, props.chatLayout?.animationStyle, animationDuration]);
 
-    const animationStyle = speaker.type === 'annotation'
-      ? (speaker.style?.animationStyle || props.chatLayout?.animationStyle || 'rise')
-      : (props.chatLayout?.animationStyle || 'rise');
-    const { appearanceTime } = getBubbleAnimationWindow({
-      start: item.start,
-      animationStyle,
-      animationDuration,
-    });
-    return currentTime >= appearanceTime;
-  });
+  const speakerMetaMap = React.useMemo(
+    () => Object.fromEntries(Object.entries(props.speakers).map(([key, value]) => [key, { side: value.side, type: value.type }])),
+    [props.speakers]
+  );
+
+  const preparedSlides = React.useMemo(() => {
+    const below: Array<{ slide: BackgroundSlideItem; appearanceTime: number; disappearanceTime: number }> = [];
+    const above: Array<{ slide: BackgroundSlideItem; appearanceTime: number; disappearanceTime: number }> = [];
+    for (const slide of props.background?.slides || []) {
+      if (slide.visible === false) continue;
+      const slideAnimationDuration = slide.animationDuration ?? 0.24;
+      const hasAnimation = (slide.animationStyle || 'fade') !== 'none' && slideAnimationDuration > 0;
+      const instantAppearanceEpsilon = hasAnimation ? 0 : (1 / Math.max(1, fps));
+      const entry = {
+        slide,
+        appearanceTime: Math.max(0, slide.start - (hasAnimation ? slideAnimationDuration : 0) - instantAppearanceEpsilon),
+        disappearanceTime: slide.end + (hasAnimation ? slideAnimationDuration : 0),
+      };
+      if (slide.layer === 'overlay') {
+        above.push(entry);
+      } else {
+        below.push(entry);
+      }
+    }
+    below.sort((a, b) => (a.slide.backgroundOrder ?? 0) - (b.slide.backgroundOrder ?? 0));
+    above.sort((a, b) => (a.slide.overlayOrder ?? 0) - (b.slide.overlayOrder ?? 0));
+    return { below, above };
+  }, [props.background?.slides, fps]);
+
+  const preparedIndexByContentIndex = React.useMemo(
+    () => new Map(preparedContent.map((entry, index) => [entry.contentIndex, index])),
+    [preparedContent]
+  );
+  const appearedBubbleItems = preparedContent.filter((item) => currentTime >= item.appearanceTime);
   const activeBubbleItems = getItemsAfterLastClear(appearedBubbleItems);
-  const appearedMessages = activeBubbleItems.filter((item) => props.speakers[item.speaker]?.type !== 'annotation');
-  const visibleMessageRows = ((props.chatLayout?.interruptionEnabled ?? true) ? computeInterruptedMessageRows : computeSimpleMessageRows)(
-    appearedMessages.map((item) => ({ ...item, speakerId: item.speaker })),
-    Object.fromEntries(Object.entries(props.speakers).map(([key, value]) => [key, { side: value.side, type: value.type }])),
-    props.chatLayout?.maxVisibleBubbles ?? MESSAGE_FALLBACK_COUNT,
-  ).map((row) => ({
-    left: row.left ? { ...row.left, speaker: row.left.speakerId } : undefined,
-    right: row.right ? { ...row.right, speaker: row.right.speakerId } : undefined,
-  }));
-  const flatVisibleMessages = visibleMessageRows.flatMap((row) => [row.left, row.right].filter(Boolean));
-  const trackLayout = (() => {
+  const appearedMessageIndices: number[] = [];
+  for (const item of activeBubbleItems) {
+    if (!item.isAnnotation) {
+      const idx = preparedIndexByContentIndex.get(item.contentIndex);
+      if (idx !== undefined) {
+        appearedMessageIndices.push(idx);
+      }
+    }
+  }
+  const appearedMessageKey = appearedMessageIndices.join(',');
+
+  const { visibleMessageRows, flatVisibleMessages, trackLayout } = React.useMemo(() => {
+    const messages = appearedMessageKey
+      ? appearedMessageKey.split(',').map((indexStr) => preparedContent[Number(indexStr)]).filter(Boolean)
+      : [];
+    const maxVisible = props.chatLayout?.maxVisibleBubbles ?? MESSAGE_FALLBACK_COUNT;
+    const rows = ((props.chatLayout?.interruptionEnabled ?? true) ? computeInterruptedMessageRows : computeSimpleMessageRows)(
+      messages,
+      speakerMetaMap,
+      maxVisible,
+    );
+    const flat = rows.flatMap((row) => [row.left, row.right].filter(Boolean));
+
     const enabled = Boolean(props.chatLayout?.independentTracksEnabled);
     const trackCount = Math.max(1, Math.round(props.chatLayout?.trackCount ?? 1));
     if (!enabled || trackCount <= 1) {
-      return null;
+      return { visibleMessageRows: rows, flatVisibleMessages: flat, trackLayout: null };
     }
 
-    const maxVisible = props.chatLayout?.maxVisibleBubbles ?? MESSAGE_FALLBACK_COUNT;
-    const tracks = Array.from({ length: trackCount }, (_, index) => ({ index, items: [] as typeof appearedMessages }));
-
+    const tracks = Array.from({ length: trackCount }, (_, index) => ({ index, items: [] as typeof messages }));
     for (let index = 0; index < trackCount; index += 1) {
-      const trackMessages = appearedMessages.filter((item) => {
+      const trackMessages = messages.filter((item) => {
         const speaker = props.speakers[item.speaker];
         const trackIndex = Math.max(0, Math.min(trackCount - 1, ((speaker?.style?.trackIndex ?? 1) - 1)));
         return trackIndex === index;
       });
-
       tracks[index].items = trackMessages.slice(-maxVisible);
     }
 
-    return { trackCount, tracks };
-  })();
+    return {
+      visibleMessageRows: rows,
+      flatVisibleMessages: flat,
+      trackLayout: { trackCount, tracks },
+    };
+  }, [
+    appearedMessageKey,
+    preparedContent,
+    props.chatLayout?.interruptionEnabled,
+    props.chatLayout?.maxVisibleBubbles,
+    props.chatLayout?.independentTracksEnabled,
+    props.chatLayout?.trackCount,
+    props.speakers,
+    speakerMetaMap,
+  ]);
 
-  const visibleAnnotations = activeBubbleItems.filter((item) => {
-    const speaker = props.speakers[item.speaker];
-    if (speaker?.type !== 'annotation') {
-      return false;
-    }
-    const animationStyle = speaker.style?.animationStyle || props.chatLayout?.animationStyle || 'rise';
-    const { disappearanceTime } = getBubbleAnimationWindow({
-      start: item.start,
-      end: item.end,
-      animationStyle,
-      animationDuration,
-    });
-    return currentTime <= disappearanceTime;
-  });
+  const visibleAnnotations = activeBubbleItems.filter((item) => item.isAnnotation && currentTime <= item.disappearanceTime);
   const topAnnotations = visibleAnnotations.filter((item) => props.speakers[item.speaker]?.style?.annotationPosition === 'top');
   const bottomAnnotations = visibleAnnotations.filter((item) => (props.speakers[item.speaker]?.style?.annotationPosition ?? 'bottom') === 'bottom');
-  const visibleSlides = (props.background?.slides || []).filter((slide) => {
-    if (slide.visible === false) return false;
-    const slideAnimationDuration = slide.animationDuration ?? 0.24;
-    const hasAnimation = (slide.animationStyle || 'fade') !== 'none' && slideAnimationDuration > 0;
-    const instantAppearanceEpsilon = hasAnimation ? 0 : (1 / Math.max(1, fps));
-    const appearanceTime = Math.max(0, slide.start - (hasAnimation ? slideAnimationDuration : 0) - instantAppearanceEpsilon);
-    const disappearanceTime = slide.end + (hasAnimation ? slideAnimationDuration : 0);
-    return currentTime >= appearanceTime && currentTime <= disappearanceTime;
-  });
-  const backgroundSlidesBelowChat = visibleSlides
-    .filter((slide) => (slide.layer || 'background') === 'background')
-    .sort((a, b) => (a.backgroundOrder ?? 0) - (b.backgroundOrder ?? 0));
-  const backgroundSlidesAboveChat = visibleSlides
-    .filter((slide) => slide.layer === 'overlay')
-    .sort((a, b) => (a.overlayOrder ?? 0) - (b.overlayOrder ?? 0));
+  const backgroundSlidesBelowChat = preparedSlides.below
+    .filter((entry) => currentTime >= entry.appearanceTime && currentTime <= entry.disappearanceTime)
+    .map((entry) => entry.slide);
+  const backgroundSlidesAboveChat = preparedSlides.above
+    .filter((entry) => currentTime >= entry.appearanceTime && currentTime <= entry.disappearanceTime)
+    .map((entry) => entry.slide);
 
   const baseBackgroundColor = props.transparentBackground ? 'rgba(0,0,0,0)' : '#1f2937';
-  const fontFaceCss = buildFontFaceCss(props.fontPresets);
+  const fontFaceCss = React.useMemo(() => buildFontFaceCss(props.fontPresets), [props.fontPresets]);
+
+  const renderCompositionInlineImage = React.useCallback(
+    ({ src, alt, key, style }: { src: string; alt: string; key?: string; style: React.CSSProperties }) => (
+      /\.gif(\?|$)/i.test(src)
+        ? <MarkdownGif gifKey={key || src} src={src} style={style} startFrame={avatarStartFrame} />
+        : <Img key={key || src} src={src} alt={alt} style={style} />
+    ),
+    [avatarStartFrame]
+  );
+
+  const compositionAvatarRenderers = React.useMemo(() => {
+    const renderers: Record<string, (args: { src: string; alt: string; style: React.CSSProperties }) => React.ReactNode> = {};
+    const bubbleScale = props.chatLayout?.bubbleScale ?? 1.5;
+    const combinedScale = Math.max(0.1, layoutScale) * bubbleScale;
+    const trimBeforeFrames = Math.max(0, Math.round(props.exportRange.start * props.fps));
+    for (const [speakerId, speaker] of Object.entries(props.speakers)) {
+      const borderWidth = speaker.style?.avatarBorderWidth != null
+        ? Math.round(parseFloat(String(speaker.style.avatarBorderWidth)) * combinedScale)
+        : Math.max(2, Math.round(4 * combinedScale));
+      const borderColor = speaker.style?.avatarBorderColor || '#ffffff';
+      renderers[speakerId] = ({ src, alt, style }) => {
+        const outerWidth = parseSizePx(style.width, 80);
+        const outerHeight = parseSizePx(style.height, 80);
+        const innerWidth = Math.max(1, outerWidth - borderWidth * 2);
+        const innerHeight = Math.max(1, outerHeight - borderWidth * 2);
+        return (
+          <div
+            style={{
+              width: style.width,
+              height: style.height,
+              minWidth: style.minWidth,
+              position: 'relative',
+              borderRadius: style.borderRadius,
+              overflow: 'hidden',
+              boxSizing: 'border-box',
+              backgroundColor: borderColor,
+              boxShadow: style.boxShadow,
+              border: `${borderWidth}px solid ${borderColor}`
+            }}
+          >
+            {/\.gif(\?|$)/i.test(src)
+              ? <Sequence from={-avatarStartFrame}>
+                  <Gif
+                    src={src}
+                    width={innerWidth}
+                    height={innerHeight}
+                    fit="cover"
+                    delayRenderTimeoutInMilliseconds={120000}
+                    style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', display: 'block' }}
+                  />
+                </Sequence>
+              : /\.mp4(\?|$)|\.webm(\?|$)|\.mov(\?|$)|\.mkv(\?|$)/i.test(src)
+                ? <OffthreadVideo src={src} muted trimBefore={trimBeforeFrames} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                : <Img src={src} alt={alt} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />}
+          </div>
+        );
+      };
+    }
+    return renderers;
+  }, [props.speakers, props.chatLayout?.bubbleScale, layoutScale, avatarStartFrame, props.exportRange.start, props.fps]);
 
   return (
     <AbsoluteFill style={{ backgroundColor: baseBackgroundColor, overflow: 'hidden', fontFamily: 'system-ui' }}>
@@ -588,7 +710,37 @@ export const PodchatComposition: React.FC<PodchatExportInput> = (props) => {
                   const trackWidth = chatContentWidth / trackLayout.trackCount;
                   return (
                     <div key={`track-${track.index}`} style={{ width: `${100 / trackLayout.trackCount}%`, minWidth: 0, position: 'relative' }}>
-                      <div style={{ display: 'flex', flexDirection: 'column', width: '100%' }}>{track.items.map((item, itemIndex) => { const speaker = props.speakers[item.speaker]; if (!speaker) return null; const prevSpeakerId = itemIndex > 0 ? track.items[itemIndex - 1]?.speaker : undefined; const nextSpeakerId = itemIndex < track.items.length - 1 ? track.items[itemIndex + 1]?.speaker : undefined; const trackPaddingLeft = speaker.style?.trackPaddingLeft ?? 5; const trackPaddingRight = speaker.style?.trackPaddingRight ?? 5; const bubbleWidth = Math.max(80, trackWidth - trackPaddingLeft - trackPaddingRight); return <div key={`${item.contentIndex}`} style={{ display: 'flex', justifyContent: speaker.side === 'right' ? 'flex-end' : 'flex-start', paddingLeft: trackPaddingLeft, paddingRight: trackPaddingRight }}><ChatMessageBubble item={{ key: `${item.contentIndex}`, start: item.start, end: item.end, text: item.text, speakerId: item.speaker }} speaker={speaker} currentTime={currentTime} canvasWidth={trackWidth} layoutScale={layoutScale} chatLayout={props.chatLayout} prevSpeakerId={prevSpeakerId} nextSpeakerId={nextSpeakerId} isLatestVisible={itemIndex === track.items.length - 1} bubbleMaxWidthOverridePx={bubbleWidth} renderInlineImage={({ src, alt, key, style }) => /\.gif(\?|$)/i.test(src) ? <MarkdownGif gifKey={key || `${item.contentIndex}-${src}`} src={src} style={style} startFrame={avatarStartFrame} /> : <Img key={key || `${item.contentIndex}-${src}`} src={src} alt={alt} style={style} />} renderAvatar={({ src, alt, style }) => ((() => { const outerWidth = parseSizePx(style.width, 80); const outerHeight = parseSizePx(style.height, 80); const bubbleScale = props.chatLayout?.bubbleScale ?? 1.5; const combinedScale = Math.max(0.1, layoutScale) * bubbleScale; const borderWidth = speaker.style?.avatarBorderWidth != null ? Math.round(parseFloat(String(speaker.style.avatarBorderWidth)) * combinedScale) : Math.max(2, Math.round(4 * combinedScale)); const borderColor = speaker.style?.avatarBorderColor || '#ffffff'; const innerWidth = Math.max(1, outerWidth - borderWidth * 2); const innerHeight = Math.max(1, outerHeight - borderWidth * 2); return <div style={{ width: style.width, height: style.height, minWidth: style.minWidth, position: 'relative', borderRadius: style.borderRadius, overflow: 'hidden', boxSizing: 'border-box', backgroundColor: borderColor, boxShadow: style.boxShadow, border: `${borderWidth}px solid ${borderColor}` }}>{/\.gif(\?|$)/i.test(src) ? <Sequence from={-avatarStartFrame}><Gif src={src} width={innerWidth} height={innerHeight} fit="cover" delayRenderTimeoutInMilliseconds={120000} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', display: 'block' }} /></Sequence> : /\.mp4(\?|$)|\.webm(\?|$)|\.mov(\?|$)|\.mkv(\?|$)/i.test(src) ? <OffthreadVideo src={src} muted trimBefore={Math.max(0, Math.round(props.exportRange.start * props.fps))} style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : <Img src={src} alt={alt} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />}</div>; })())} renderBubble={({ outerStyle, contentStyle, children }) => <div style={outerStyle}><div style={contentStyle}>{children}</div></div>} /></div>; })}</div>
+                      <div style={{ display: 'flex', flexDirection: 'column', width: '100%' }}>
+                        {track.items.map((item, itemIndex) => {
+                          const speaker = props.speakers[item.speaker];
+                          if (!speaker) return null;
+                          const prevSpeakerId = itemIndex > 0 ? track.items[itemIndex - 1]?.speaker : undefined;
+                          const nextSpeakerId = itemIndex < track.items.length - 1 ? track.items[itemIndex + 1]?.speaker : undefined;
+                          const trackPaddingLeft = speaker.style?.trackPaddingLeft ?? 5;
+                          const trackPaddingRight = speaker.style?.trackPaddingRight ?? 5;
+                          const bubbleWidth = Math.max(80, trackWidth - trackPaddingLeft - trackPaddingRight);
+                          const isBubbleAnimating = item.animationStyle !== 'none' && animationDuration > 0 && currentTime < item.start + 0.001;
+                          return (
+                            <div key={`${item.contentIndex}`} style={{ display: 'flex', justifyContent: speaker.side === 'right' ? 'flex-end' : 'flex-start', paddingLeft: trackPaddingLeft, paddingRight: trackPaddingRight }}>
+                              <ChatMessageBubble
+                                item={item.bubbleItem}
+                                speaker={speaker}
+                                currentTime={isBubbleAnimating ? currentTime : item.start}
+                                canvasWidth={trackWidth}
+                                layoutScale={layoutScale}
+                                chatLayout={props.chatLayout}
+                                prevSpeakerId={prevSpeakerId}
+                                nextSpeakerId={nextSpeakerId}
+                                isLatestVisible={itemIndex === track.items.length - 1}
+                                bubbleMaxWidthOverridePx={bubbleWidth}
+                                renderInlineImage={renderCompositionInlineImage}
+                                renderAvatar={compositionAvatarRenderers[item.speaker]}
+                                renderBubble={renderCompositionBubble}
+                              />
+                            </div>
+                          );
+                        })}
+                      </div>
                     </div>
                   );
                 })}
@@ -617,67 +769,18 @@ export const PodchatComposition: React.FC<PodchatExportInput> = (props) => {
                     }}
                   >
                     <ChatMessageBubble
-                      item={{ key: `${item.contentIndex}`, start: item.start, end: item.end, text: item.text, speakerId: item.speaker }}
+                      item={item.bubbleItem}
                       speaker={speaker}
-                      currentTime={currentTime}
+                      currentTime={item.animationStyle !== 'none' && animationDuration > 0 && currentTime < item.start + 0.001 ? currentTime : item.start}
                       canvasWidth={width}
                       layoutScale={layoutScale}
                       chatLayout={props.chatLayout}
                       prevSpeakerId={prevSpeakerId}
                       nextSpeakerId={nextSpeakerId}
                       isLatestVisible={isLatestRow}
-                      renderInlineImage={({ src, alt, key, style }) => /\.gif(\?|$)/i.test(src)
-                        ? <MarkdownGif gifKey={key || `${item.contentIndex}-${src}`} src={src} style={style} startFrame={avatarStartFrame} />
-                        : <Img key={key || `${item.contentIndex}-${src}`} src={src} alt={alt} style={style} />}
-                      renderAvatar={({ src, alt, style }) => (
-                        (() => {
-                          const outerWidth = parseSizePx(style.width, 80);
-                          const outerHeight = parseSizePx(style.height, 80);
-                          const bubbleScale = props.chatLayout?.bubbleScale ?? 1.5;
-                          const combinedScale = Math.max(0.1, layoutScale) * bubbleScale;
-                          const borderWidth = speaker.style?.avatarBorderWidth != null ? Math.round(parseFloat(String(speaker.style.avatarBorderWidth)) * combinedScale) : Math.max(2, Math.round(4 * combinedScale));
-                          const borderColor = speaker.style?.avatarBorderColor || '#ffffff';
-                          const innerWidth = Math.max(1, outerWidth - borderWidth * 2);
-                          const innerHeight = Math.max(1, outerHeight - borderWidth * 2);
-
-                          return (
-                            <div
-                              style={{
-                                width: style.width,
-                                height: style.height,
-                                minWidth: style.minWidth,
-                                position: 'relative',
-                                borderRadius: style.borderRadius,
-                                overflow: 'hidden',
-                                boxSizing: 'border-box',
-                                backgroundColor: borderColor,
-                                boxShadow: style.boxShadow,
-                                border: `${borderWidth}px solid ${borderColor}`
-                              }}
-                            >
-                              {/\.gif(\?|$)/i.test(src)
-                                ? <Sequence from={-avatarStartFrame}>
-                                    <Gif
-                                      src={src}
-                                      width={innerWidth}
-                                      height={innerHeight}
-                                      fit="cover"
-                                      delayRenderTimeoutInMilliseconds={120000}
-                                      style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', display: 'block' }}
-                                    />
-                                  </Sequence>
-                                : /\.mp4(\?|$)|\.webm(\?|$)|\.mov(\?|$)|\.mkv(\?|$)/i.test(src)
-                                  ? <OffthreadVideo src={src} muted trimBefore={Math.max(0, Math.round(props.exportRange.start * props.fps))} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                                  : <Img src={src} alt={alt} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />}
-                            </div>
-                          );
-                        })()
-                      )}
-                      renderBubble={({ outerStyle, contentStyle, children }) => (
-                        <div style={outerStyle}>
-                          <div style={contentStyle}>{children}</div>
-                        </div>
-                      )}
+                      renderInlineImage={renderCompositionInlineImage}
+                      renderAvatar={compositionAvatarRenderers[item.speaker]}
+                      renderBubble={renderCompositionBubble}
                     />
                   </div>
                 );
@@ -708,35 +811,37 @@ export const PodchatComposition: React.FC<PodchatExportInput> = (props) => {
           }}
         >
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 * effectiveScale, alignItems: 'stretch', width: '100%' }}>
-            {topAnnotations.map((item) => (
-              <ChatAnnotationBubble
-                key={`top-${item.contentIndex}`}
-                item={{ key: `top-${item.contentIndex}`, start: item.start, end: item.end, text: item.text, speakerId: item.speaker }}
-                speaker={props.speakers[item.speaker]}
-                currentTime={currentTime}
-                layoutScale={layoutScale}
-                chatLayout={props.chatLayout}
-                renderInlineImage={({ src, alt, key, style }) => /\.gif(\?|$)/i.test(src)
-                  ? <MarkdownGif gifKey={key || `top-${item.contentIndex}-${src}`} src={src} style={style} startFrame={avatarStartFrame} />
-                  : <Img key={key || `top-${item.contentIndex}-${src}`} src={src} alt={alt} style={style} />}
-              />
-            ))}
+            {topAnnotations.map((item) => {
+              const isAnnotationAnimating = item.animationStyle !== 'none' && animationDuration > 0 && (currentTime < item.start + 0.001 || currentTime > item.end || item.end < item.start);
+              return (
+                <ChatAnnotationBubble
+                  key={`top-${item.contentIndex}`}
+                  item={{ key: `top-${item.contentIndex}`, start: item.start, end: item.end, text: item.text, speakerId: item.speaker }}
+                  speaker={props.speakers[item.speaker]}
+                  currentTime={isAnnotationAnimating ? currentTime : item.start}
+                  layoutScale={layoutScale}
+                  chatLayout={props.chatLayout}
+                  renderInlineImage={renderCompositionInlineImage}
+                />
+              );
+            })}
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 * effectiveScale, alignItems: 'stretch', width: '100%' }}>
-            {bottomAnnotations.map((item) => (
-              <ChatAnnotationBubble
-                key={`bottom-${item.contentIndex}`}
-                item={{ key: `bottom-${item.contentIndex}`, start: item.start, end: item.end, text: item.text, speakerId: item.speaker }}
-                speaker={props.speakers[item.speaker]}
-                currentTime={currentTime}
-                layoutScale={layoutScale}
-                chatLayout={props.chatLayout}
-                renderInlineImage={({ src, alt, key, style }) => /\.gif(\?|$)/i.test(src)
-                  ? <MarkdownGif gifKey={key || `bottom-${item.contentIndex}-${src}`} src={src} style={style} startFrame={avatarStartFrame} />
-                  : <Img key={key || `bottom-${item.contentIndex}-${src}`} src={src} alt={alt} style={style} />}
-              />
-            ))}
+            {bottomAnnotations.map((item) => {
+              const isAnnotationAnimating = item.animationStyle !== 'none' && animationDuration > 0 && (currentTime < item.start + 0.001 || currentTime > item.end || item.end < item.start);
+              return (
+                <ChatAnnotationBubble
+                  key={`bottom-${item.contentIndex}`}
+                  item={{ key: `bottom-${item.contentIndex}`, start: item.start, end: item.end, text: item.text, speakerId: item.speaker }}
+                  speaker={props.speakers[item.speaker]}
+                  currentTime={isAnnotationAnimating ? currentTime : item.start}
+                  layoutScale={layoutScale}
+                  chatLayout={props.chatLayout}
+                  renderInlineImage={renderCompositionInlineImage}
+                />
+              );
+            })}
           </div>
         </AbsoluteFill>
       ) : null}

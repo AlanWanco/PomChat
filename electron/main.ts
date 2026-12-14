@@ -1430,7 +1430,7 @@ ipcMain.handle('export-video', async (_event, config) => {
         const segmentOutputExt = shouldPcmTranscodeParallelRenderedAudio ? '.mov' : outputExt;
         const segmentAPath = path.join(tempDir, `segment-a${segmentOutputExt}`);
         const segmentBPath = path.join(tempDir, `segment-b${segmentOutputExt}`);
-        const renderConcurrency = Math.max(1, Math.floor(getCpuCount() / 2));
+        const renderConcurrency = Math.max(1, Math.min(4, Math.floor(getCpuCount() / 2)));
         const workerProgress = [0, 0];
         const parallelSegmentConfig = shouldPcmMuxParallelAudio
           ? { ...workerConfig, audioPath: '' }
