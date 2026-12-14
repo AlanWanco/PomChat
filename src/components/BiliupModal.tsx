@@ -229,7 +229,7 @@ function BiliupDateTimePicker({ value, minTimestamp, maxTimestamp, language, isD
   </div>;
 }
 
-export function BiliupDirectorySettings({ language, isDarkMode, themeColor, secondaryThemeColor }: Appearance) {
+export function BiliupDirectorySettings({ language, isDarkMode, themeColor, secondaryThemeColor, hideError = false }: Appearance & { hideError?: boolean }) {
   const biliup = useBiliupActions();
   const flowState = useBiliupFlowState();
   const t = (key: string) => translate(language, key);
@@ -298,8 +298,9 @@ export function BiliupDirectorySettings({ language, isDarkMode, themeColor, seco
       <button type="button" className="inline-flex self-center shrink-0 items-center gap-1.5 border rounded px-2.5 py-2 text-xs transition-opacity hover:opacity-80 disabled:opacity-40" style={{ ...accentStyle, backgroundColor: theme.panelBgSubtle, color: theme.text }} disabled={!window.electron || !biliup.loaded || flowState.busy || saving} onClick={chooseDirectory}><FolderOpen size={12} />{t('biliup.chooseDirectory')}</button>
     </div>
     <p className="text-xs opacity-70">{t(window.electron ? 'biliup.directoryHint' : 'biliup.desktopOnly')}</p>
+    {window.electron && window.electron.platform !== 'win32' && <p className="text-xs opacity-70">{t('biliup.executableHint')}</p>}
     {window.electron && <p className="text-xs opacity-70">{t('biliup.directoryLoginHint')}</p>}
-    {biliup.error && <p role="alert" className="text-xs text-red-500">{t(`biliup.error.${biliup.error}`)}</p>}
+    {!hideError && biliup.error && <p role="alert" className="text-xs text-red-500">{t(`biliup.error.${biliup.error}`)}</p>}
   </div>;
 }
 
@@ -437,7 +438,7 @@ export const BiliupExportControls = memo(function BiliupExportControls({ languag
   </div>;
 });
 
-function BiliupUploadProgress({ language, isDarkMode, themeColor, secondaryThemeColor, kind }: Appearance & { kind: 'login' | 'upload' | null }) {
+function BiliupUploadProgress({ language, isDarkMode, themeColor, secondaryThemeColor, kind, phase }: Appearance & { kind: 'login' | 'upload' | null; phase?: string }) {
   const progressState = useBiliupProgress();
   const t = (key: string) => translate(language, key);
   const theme = createThemeTokens(themeColor, isDarkMode);
@@ -450,7 +451,7 @@ function BiliupUploadProgress({ language, isDarkMode, themeColor, secondaryTheme
   return <>
     {kind === 'upload' && <>
       <div role="progressbar" aria-label={t('biliup.progress')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={progressState.progress ?? undefined} className="h-2 w-full overflow-hidden rounded-full" style={{ backgroundColor: theme.panelBgSubtle }}>
-        <div className="h-full rounded-full transition-[width]" style={{ width: `${progressState.progress ?? 0}%`, backgroundColor: secondaryThemeColor, boxShadow: `0 0 12px ${secondaryThemeColor}66` }} />
+        <div className="h-full rounded-full transition-[width]" style={{ width: `${progressState.progress ?? 0}%`, backgroundColor: phase === 'failed' ? '#ef4444' : phase === 'cancelled' ? (isDarkMode ? '#6b7280' : '#9ca3af') : secondaryThemeColor, boxShadow: phase === 'failed' || phase === 'cancelled' ? 'none' : `0 0 12px ${secondaryThemeColor}66` }} />
       </div>
       <p className="text-xs font-mono" style={{ color: theme.textMuted }}>{progressState.progress === null ? t('biliup.waitProgress') : <>{progressState.progress.toFixed(1)}%{progressState.progressText && <span className="ml-2 opacity-80">{progressState.progressText}</span>}</>}</p>
     </>}
@@ -781,7 +782,7 @@ export const BiliupModal = memo(function BiliupModal({ language, isDarkMode, the
       <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto" style={{ '--podchat-scrollbar-thumb': `${secondaryThemeColor}66`, '--podchat-scrollbar-thumb-hover': `${secondaryThemeColor}99` } as React.CSSProperties}>
         <div className="space-y-5 p-6 sm:p-8">
         {hasError && <div ref={errorNoticeRef}><BiliupErrorNotice language={language} isDarkMode={isDarkMode} error={biliup.error} state={state} /></div>}
-        <BiliupDirectorySettings language={language} isDarkMode={isDarkMode} themeColor={themeColor} secondaryThemeColor={secondaryThemeColor} />
+        <BiliupDirectorySettings language={language} isDarkMode={isDarkMode} themeColor={themeColor} secondaryThemeColor={secondaryThemeColor} hideError />
       <div className="flex flex-wrap gap-2">
         <button type="button" className={buttonClass} style={buttonStyle} disabled={busy || !preferences.directory || !biliup.loaded} onClick={() => void perform(async () => { await applyDetectedUsername(unwrapBiliup(await window.electron.biliup.check(preferences.directory))); })}>{t('biliup.check')}</button>
         <button type="button" className={buttonClass} style={buttonStyle} disabled={busy || !preferences.directory || !biliup.loaded} onClick={() => void perform(async () => { if (check?.cookieExists && !window.confirm(t('biliup.loginOverwriteConfirm'))) return; resetSmsInputs(); setInput(''); setCheck(null); unwrapBiliup(await window.electron.biliup.login(preferences.directory, 'qr')); })}>{t('biliup.qrLogin')}</button>
@@ -958,7 +959,7 @@ export const BiliupModal = memo(function BiliupModal({ language, isDarkMode, the
         {uploadMode === 'append' && appendTargetVideoId && <p className="text-sm select-text">{t('biliup.library.appendTarget')}: {appendTargetVideoId}</p>}
         <div ref={uploadSectionRef} className="space-y-3 rounded-xl border p-3" style={{ borderColor: theme.border, backgroundColor: theme.panelBg }}>
           <div className="flex justify-between text-sm"><span>{t('biliup.console')}</span><span>{state.kind === 'upload' && state.phase === 'success' ? t('biliup.uploadSuccess') : t(`biliup.phase.${state.phase}`)}</span></div>
-          <BiliupUploadProgress language={language} isDarkMode={isDarkMode} themeColor={themeColor} secondaryThemeColor={secondaryThemeColor} kind={state.kind} />
+          <BiliupUploadProgress language={language} isDarkMode={isDarkMode} themeColor={themeColor} secondaryThemeColor={secondaryThemeColor} kind={state.kind} phase={state.phase} />
           {uploadMode === 'new' && <BiliupPostUploadSettings language={language} isDarkMode={isDarkMode} themeColor={themeColor} secondaryThemeColor={secondaryThemeColor} />}
           {state.bvid && <p className="text-sm select-text">{[state.bvid, uploadMode === 'new' ? activeUploadTitle || savedTemplate?.title : ''].filter(Boolean).join(' · ')}</p>}
           <button type="button" className={`${buttonClass} w-full !rounded-full py-2.5`} style={buttonStyle} disabled={!state.busy || busy} onClick={() => void perform(async () => { unwrapBiliup(await window.electron.biliup.cancel()); })}>{t('biliup.cancel')}</button>

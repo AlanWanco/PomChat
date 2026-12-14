@@ -22,6 +22,7 @@ interface Window {
   electron: {
     biliup: import('./biliup').BiliupApi;
     ping: () => Promise<string>;
+    platform: string;
     exportVideo: (config: any) => Promise<{ success: boolean; cancelled?: boolean; error?: string; message?: string; placeholder?: boolean; outputPath?: string; manifestPath?: string | null; elapsedMs?: number; realTimeFactor?: number }>;
     cancelExport: () => Promise<boolean>;
     getExportPaths: (options: any) => Promise<{ runtimeDir: string; quickSavePath: string; suggestedPath: string }>;

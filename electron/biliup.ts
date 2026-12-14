@@ -16,10 +16,10 @@ import { translate } from '../src/i18n';
 const require = createRequire(import.meta.url);
 const exec = promisify(execFile);
 const settingsPath = path.join(os.homedir(), '.config', 'pomchat', 'biliup.json');
-const allowedErrors = new Set(['directory', 'binary', 'cookie', 'network', 'busy', 'template', 'schedule', 'unsupported', 'native', 'login', 'captcha', 'upload', 'cancelled', 'timeout', 'file', 'input', 'settings', 'season']);
+const allowedErrors: Record<string, true> = { directory: true, binary: true, permission: true, cookie: true, network: true, busy: true, template: true, schedule: true, unsupported: true, native: true, login: true, captcha: true, upload: true, cancelled: true, timeout: true, file: true, input: true, settings: true, season: true };
 const BILIUP_SUBMISSION_CHECK_INTERVAL_MS = 30_000;
 const BILIUP_SUBMISSION_CHECK_TIMEOUT_MS = 4 * 60 * 60_000;
-const safeError = (error: unknown, fallback: string) => error instanceof Error && allowedErrors.has(error.message) ? error.message : fallback;
+const safeError = (error: unknown, fallback: string) => error instanceof Error && allowedErrors[error.message] === true ? error.message : fallback;
 const fail = (message: string): never => { throw new Error(message); };
 const debugBiliup = (...args: unknown[]) => { if (!app.isPackaged) console.info('[biliup]', ...args); };
 const captchaBridgeScript = String.raw`(() => {
@@ -277,6 +277,10 @@ export function registerBiliup(getContents: () => WebContents | undefined) {
       try { if ((await fs.stat(candidate)).isFile()) { binary = candidate; break; } } catch { /* Try the next supported name. */ }
     }
     if (!binary) fail('binary');
+    // Windows resolves executables by extension; on POSIX a missing executable bit makes execFile fail with a bare EACCES.
+    if (process.platform !== 'win32') {
+      try { await fs.access(binary, fs.constants.X_OK); } catch { fail('permission'); }
+    }
     let version = '';
     let help = '';
     let appendHelp = '';
@@ -293,7 +297,11 @@ export function registerBiliup(getContents: () => WebContents | undefined) {
         const appendHelpResult = await exec(binary, ['append', '--help'], options);
         appendHelp = `${appendHelpResult.stdout}\n${appendHelpResult.stderr}`;
       } catch { appendHelp = ''; }
-    } catch (error) { return fail(safeError(error, 'binary')); }
+    } catch (error) {
+      const errno = (error as NodeJS.ErrnoException)?.code;
+      if (errno === 'EACCES' || errno === 'EPERM') return fail('permission');
+      return fail(safeError(error, 'binary'));
+    }
     const cookie = path.join(resolved, 'cookies.json');
     return { directory: resolved, binary, cookie, version, help, appendHelp };
   }

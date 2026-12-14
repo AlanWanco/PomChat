@@ -4,6 +4,7 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('electron', {
   ping: () => ipcRenderer.invoke('ping'),
+  platform: process.platform,
   biliup: {
     load: () => ipcRenderer.invoke('biliup-load'),
     save: (preferences: unknown) => ipcRenderer.invoke('biliup-save', preferences),

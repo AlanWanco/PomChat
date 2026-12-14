@@ -1,6 +1,6 @@
 // Synthetic main-process IPC, filesystem, credentials and PTY only; never uploads or reads user settings.
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { chmodSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -102,7 +102,12 @@ try {
   const invoke = (name, ...args) => handlers.get(`biliup-${name}`)({ sender: contents }, ...args);
   const directory = path.join(temporary, 'runtime');
   mkdirSync(directory);
-  writeFileSync(path.join(directory, process.platform === 'win32' ? 'biliup.exe' : 'biliup'), 'synthetic');
+  const binaryPath = path.join(directory, process.platform === 'win32' ? 'biliup.exe' : 'biliup');
+  writeFileSync(binaryPath, 'synthetic', { mode: 0o600 });
+  if (process.platform !== 'win32') {
+    assert.equal((await invoke('inspect', directory)).error, 'permission', 'Non-executable biliup must report permission error on POSIX');
+  }
+  chmodSync(binaryPath, 0o755);
   writeFileSync(path.join(directory, 'cookies.json'), JSON.stringify({ cookie_info: { cookies: [{ name: 'SESSDATA', value: 'synthetic-private-cookie' }] } }));
   const template = { id: 'synthetic', name: 'Synthetic', title: 'Synthetic', tag: 'synthetic', tid: 5, copyright: 1, limit: 3, desc: '', dynamic: '', cover: '', source: '', dtime: '', line: '', submit: 'app', noReprint: false, dolby: false, hires: false, chargingPay: false, upSelectionReply: false, interactive: 0, missionId: '', isOnlySelf: '', closeReply: false, closeDanmu: false };
   assert.deepEqual((await invoke('inspect', directory)).value, { version: 'biliup 1.2.9', seasonsSupported: true });
