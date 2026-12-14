@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { app, BrowserWindow, ipcMain, dialog, clipboard, shell, session, nativeImage, Notification } from 'electron';
+import { app, BrowserWindow, ipcMain, dialog, clipboard, shell, session, nativeImage, Notification, net } from 'electron';
+import { AVATAR_PLACEHOLDER } from '../src/utils/avatarFallback';
 import { execFileSync, fork } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath, fileURLToPath as urlToPath } from 'node:url';
@@ -538,7 +539,9 @@ function runWorkerExport(workerPath: string, config: any, onProgress?: (payload:
   });
 }
 
+const preparingExports = new Set<AbortController>();
 ipcMain.handle('cancel-export', () => {
+  for (const controller of preparingExports) controller.abort();
   let cancelledWorkers = 0;
   for (const worker of activeExportWorkers) {
     try {
@@ -548,7 +551,7 @@ ipcMain.handle('cancel-export', () => {
       // The worker may have exited between the set iteration and send().
     }
   }
-  return cancelledWorkers > 0;
+  return preparingExports.size > 0 || cancelledWorkers > 0;
 });
 
 function getPomchatRemotionTempEntries() {
@@ -715,6 +718,65 @@ function saveImageBufferToProjectAssets(projectFilePath: string, buffer: Buffer,
   };
 }
 
+function fetchRemoteWithSession(urlString: string, timeoutMs: number, cancel?: AbortSignal) {
+  const url = new URL(urlString);
+  const timeout = AbortSignal.timeout(timeoutMs);
+  return net.fetch(urlString, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 PomChat/1.0',
+        'Accept': 'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8',
+        'Referer': `${url.origin}/`
+      },
+      redirect: 'follow',
+      signal: cancel ? AbortSignal.any([timeout, cancel]) : timeout,
+  });
+}
+
+async function cacheRemoteAssetToDisk(assetUrl: string, timeoutMs = 12000, cancel?: AbortSignal): Promise<string | null> {
+  if (!assetUrl || !/^https?:\/\//i.test(assetUrl)) {
+    return null;
+  }
+  const url = new URL(assetUrl);
+  const cacheDir = getRemoteAssetCacheDir();
+  const hash = crypto.createHash('sha1').update(assetUrl).digest('hex');
+  const urlExtension = path.extname(url.pathname || '').toLowerCase();
+
+  const existing = fs.readdirSync(cacheDir).find((name) => name.startsWith(`${hash}.`));
+  if (existing) {
+    return path.join(cacheDir, existing);
+  }
+
+  const response = await fetchRemoteWithSession(assetUrl, timeoutMs, cancel);
+  if (!response.ok) {
+    throw new Error(`Failed to cache remote asset: ${response.status} ${response.statusText}`);
+  }
+
+  const contentType = response.headers.get('content-type');
+  const extension = guessExtensionFromContentType(contentType) || urlExtension || '.bin';
+  const outputPath = path.join(cacheDir, `${hash}${extension}`);
+  const arrayBuffer = await response.arrayBuffer();
+  fs.writeFileSync(outputPath, Buffer.from(arrayBuffer));
+  return outputPath;
+}
+
+// The IPC payload is a private copy. Resolve each avatar once for all frames and workers.
+async function prepareExportAvatars(speakers: Record<string, { avatar?: string }>, signal: AbortSignal) {
+  const downloads = new Map<string, Promise<string | null>>();
+  await Promise.all(Object.values(speakers).map(async (speaker) => {
+    const url = speaker.avatar?.trim();
+    if (!url || !/^https?:\/\//i.test(url)) return;
+    let download = downloads.get(url);
+    if (!download) {
+      download = cacheRemoteAssetToDisk(url, 8000, signal).catch(() => {
+        if (!signal.aborted) console.warn('[Export] Avatar unavailable, using placeholder');
+        return null;
+      });
+      downloads.set(url, download);
+    }
+    speaker.avatar = (await download) ?? AVATAR_PLACEHOLDER;
+  }));
+}
+
 async function persistAvatarToPresetDir(projectFilePath: string | null | undefined, value: string, preferredName?: string | null) {
   const avatarDir = getPresetAvatarDir();
   const trimmed = (value || '').trim();
@@ -724,14 +786,7 @@ async function persistAvatarToPresetDir(projectFilePath: string | null | undefin
 
   if (/^https?:\/\//i.test(trimmed)) {
     const url = new URL(trimmed);
-    const response = await fetch(trimmed, {
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 PomChat/1.0',
-        'Accept': 'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8',
-        'Referer': `${url.origin}/`
-      },
-      redirect: 'follow'
-    });
+    const response = await fetchRemoteWithSession(trimmed, 15000);
     if (!response.ok) {
       throw new Error(`Failed to fetch avatar: ${response.status} ${response.statusText}`);
     }
@@ -743,7 +798,6 @@ async function persistAvatarToPresetDir(projectFilePath: string | null | undefin
     fs.writeFileSync(outputPath, buffer);
     return outputPath;
   }
-
   const resolved = projectFilePath
     ? resolveProjectResourcePath(projectFilePath, trimmed)
     : (path.isAbsolute(trimmed) || trimmed.startsWith('\\\\') ? trimmed : resolveAppFilePath(trimmed));
@@ -1353,17 +1407,26 @@ ipcMain.handle('export-video', async (_event, config) => {
       `.${path.basename(outputPath)}.${process.pid}.${exportStartedAt}.part${outputExtension}`,
     );
     const workerConfig = { ...config, outputPath: temporaryOutputPath };
-    if (config?.audioPath && Array.isArray(config?.background?.slides)
-      && config.background.slides.some((slide: { type?: string }) => slide?.type === 'audio-viz')) {
-      // Precompute the analysis once, then hand it to the worker as a local file.
-      const audioSource = resolveLocalMediaPath(config.audioPath) || config.audioPath;
-      try {
-        audioVizGridPath = await writeAudioVizGridFile(resolveRemotionBinary('ffmpeg'), audioSource, app.getPath('temp'));
-        workerConfig.audioVizGridPath = audioVizGridPath;
-      } catch (error) {
-        console.error('Failed to prepare the audio visualization grid for export:', error);
+    const preparation = new AbortController();
+    preparingExports.add(preparation);
+    try {
+      await prepareExportAvatars(workerConfig.speakers ?? {}, preparation.signal);
+      if (preparation.signal.aborted) throw new Error('Export cancelled');
+      if (config?.audioPath && Array.isArray(config?.background?.slides)
+        && config.background.slides.some((slide: { type?: string }) => slide?.type === 'audio-viz')) {
+        // Precompute the analysis once, then hand it to the worker as a local file.
+        const audioSource = resolveLocalMediaPath(config.audioPath) || config.audioPath;
+        try {
+          audioVizGridPath = await writeAudioVizGridFile(resolveRemotionBinary('ffmpeg'), audioSource, app.getPath('temp'));
+          workerConfig.audioVizGridPath = audioVizGridPath;
+        } catch (error) {
+          console.error('Failed to prepare the audio visualization grid for export:', error);
+        }
       }
+    } finally {
+      preparingExports.delete(preparation);
     }
+    if (preparation.signal.aborted) throw new Error('Export cancelled');
     const exportMetaBase = {
       outputPath,
       outputFilename: path.basename(outputPath),
@@ -1766,39 +1829,7 @@ ipcMain.handle('show-open-dialog', async (_event, options) => {
 });
 
 ipcMain.handle('cache-remote-asset', async (_event, assetUrl: string) => {
-  if (!assetUrl || !/^https?:\/\//i.test(assetUrl)) {
-    return null;
-  }
-
-  const url = new URL(assetUrl);
-  const cacheDir = getRemoteAssetCacheDir();
-  const hash = crypto.createHash('sha1').update(assetUrl).digest('hex');
-  const urlExtension = path.extname(url.pathname || '').toLowerCase();
-
-  const existing = fs.readdirSync(cacheDir).find((name) => name.startsWith(`${hash}.`));
-  if (existing) {
-    return path.join(cacheDir, existing);
-  }
-
-  const response = await fetch(assetUrl, {
-    headers: {
-      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 PomChat/1.0',
-      'Accept': 'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8',
-      'Referer': `${url.origin}/`
-    },
-    redirect: 'follow'
-  });
-
-  if (!response.ok) {
-    throw new Error(`Failed to cache remote asset: ${response.status} ${response.statusText}`);
-  }
-
-  const contentType = response.headers.get('content-type');
-  const extension = guessExtensionFromContentType(contentType) || urlExtension || '.bin';
-  const outputPath = path.join(cacheDir, `${hash}${extension}`);
-  const arrayBuffer = await response.arrayBuffer();
-  fs.writeFileSync(outputPath, Buffer.from(arrayBuffer));
-  return outputPath;
+  return await cacheRemoteAssetToDisk(assetUrl);
 });
 
 ipcMain.handle('save-clipboard-image-to-cache', async (_event, payload: { bytes: number[]; contentType?: string; preferredName?: string }) => {

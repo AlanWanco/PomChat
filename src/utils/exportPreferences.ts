@@ -2,6 +2,7 @@ export interface ExportPreferences {
   outputPath: string;
   filenameEditorMode: 'simple' | 'advanced';
   filenameTemplate: 'default' | 'timestamp' | 'unix' | 'custom';
+  simpleFilenameTemplate: ExportPreferences['filenameTemplate'];
   customFilename: string;
   simpleCustomFilename: string;
   advancedCustomFilename: string;
@@ -16,6 +17,7 @@ export const DEFAULT_EXPORT_PREFERENCES: ExportPreferences = {
   outputPath: '',
   filenameEditorMode: 'simple',
   filenameTemplate: 'default',
+  simpleFilenameTemplate: 'default',
   customFilename: '',
   simpleCustomFilename: '',
   advancedCustomFilename: '',
@@ -41,10 +43,14 @@ export function readExportPreferences(config: unknown): ExportPreferences {
   const mode = saved.filenameEditorMode ?? ui.exportFilenameEditorMode;
   const filenameEditorMode = mode === 'advanced' || (mode !== 'simple'
     && filenameTemplate === 'custom' && /\{\$[A-Za-z0-9-]+\}/.test(customFilename)) ? 'advanced' : 'simple';
+  const simpleTemplate = saved.simpleFilenameTemplate;
   return {
     outputPath: typeof saved.outputPath === 'string' ? saved.outputPath : '',
     filenameEditorMode,
     filenameTemplate,
+    simpleFilenameTemplate: filenameEditorMode === 'simple' ? filenameTemplate
+      : simpleTemplate === 'unix' || simpleTemplate === 'timestamp' || simpleTemplate === 'custom' || simpleTemplate === 'default'
+        ? simpleTemplate : saved.simpleCustomFilename ? 'custom' : 'default',
     customFilename,
     simpleCustomFilename: typeof saved.simpleCustomFilename === 'string'
       ? saved.simpleCustomFilename : filenameEditorMode === 'simple' ? customFilename : '',

@@ -7,6 +7,44 @@ import { getTextAssetLayout, getTextAssetSvgMetrics } from './textAssetLayout';
 import { AudioVizAsset } from './AudioVizAsset';
 import { decodeAudioVizGrid, type AudioVizGrid } from './audioVizGrid';
 import { buildFontFaceCss, withCjkFontFallback } from '../fontPresets';
+import { AVATAR_PLACEHOLDER } from '../utils/avatarFallback';
+
+const CompositionAvatarImg: React.FC<{
+  src: string;
+  alt: string;
+  style: React.CSSProperties;
+}> = ({ src, alt, style }) => {
+  const [failedSrc, setFailedSrc] = React.useState<string | null>(null);
+  const [loadedSrc, setLoadedSrc] = React.useState<string | null>(null);
+  const effectiveSrc = !src || failedSrc === src ? AVATAR_PLACEHOLDER : src;
+  const isHttp = /^https?:\/\//i.test(effectiveSrc);
+
+  React.useEffect(() => {
+    // Remotion reserves 2s of the 10s deadline. Include the local media server too.
+    if (!isHttp || loadedSrc === effectiveSrc) return;
+    const timer = window.setTimeout(() => {
+      setFailedSrc(src);
+    }, 5000);
+    return () => window.clearTimeout(timer);
+  }, [effectiveSrc, isHttp, loadedSrc, src]);
+
+  return (
+    <Img
+      key={effectiveSrc}
+      src={effectiveSrc}
+      alt={alt}
+      style={style}
+      maxRetries={0}
+      delayRenderTimeoutInMilliseconds={10000}
+      onLoad={() => setLoadedSrc(effectiveSrc)}
+      onError={() => {
+        if (effectiveSrc !== AVATAR_PLACEHOLDER) {
+          setFailedSrc(src);
+        }
+      }}
+    />
+  );
+};
 
 const MESSAGE_FALLBACK_COUNT = 32;
 const renderCompositionBubble = ({ outerStyle, contentStyle, children }: { outerStyle: React.CSSProperties; contentStyle: React.CSSProperties; children: React.ReactNode }) => (
@@ -561,7 +599,7 @@ export const PodchatComposition: React.FC<PodchatExportInput> = (props) => {
                 </Sequence>
               : /\.mp4(\?|$)|\.webm(\?|$)|\.mov(\?|$)|\.mkv(\?|$)/i.test(src)
                 ? <OffthreadVideo src={src} muted trimBefore={trimBeforeFrames} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                : <Img src={src} alt={alt} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />}
+                : <CompositionAvatarImg src={src} alt={alt} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />}
           </div>
         );
       };

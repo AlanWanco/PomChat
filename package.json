@@ -25,6 +25,7 @@
     "lucide-react": "^1.7.0",
     "node-pty": "^1.1.0",
     "react": "^19.2.4",
+    "react-colorful": "^5.9.0",
     "react-dom": "^19.2.4",
     "remotion": "4.0.523",
     "wavesurfer.js": "^7.12.5"

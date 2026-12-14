@@ -43,7 +43,8 @@ textarea,
   width: 6px;
   height: 6px;
 }
-::-webkit-scrollbar-track {
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
@@ -177,6 +178,184 @@ textarea,
     opacity: 1;
     transform: translateX(0);
   }
+}
+
+.settings-disclosure {
+  display: grid;
+  grid-template-rows: 0fr;
+}
+
+[aria-expanded='true'] + .settings-disclosure {
+  grid-template-rows: 1fr;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .settings-disclosure {
+    transition: grid-template-rows 180ms ease-in-out;
+  }
+}
+
+.settings-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: minmax(1.25rem, auto) auto;
+  gap: 0.375rem 0.75rem;
+}
+
+.settings-pair > div {
+  display: grid;
+  grid-row: span 2;
+  grid-template-rows: subgrid;
+  align-items: center;
+  min-width: 0;
+}
+
+.settings-fields :is(.setting-label, .setting-heading) > span:has(> .cursor-help) {
+  flex: none;
+  height: 1.25rem;
+  align-items: center;
+}
+
+.settings-pair input[type='range'] {
+  height: 2.125rem;
+  margin: 0;
+}
+
+.settings-fields .flex:has(> input[type='range']) {
+  min-height: 2.125rem;
+  align-items: center;
+}
+
+.settings-fields input[type='range'] {
+  min-width: 0;
+}
+
+.settings-fields :is(select, input[type='text'], textarea, button:not([data-stepper]), label:has(input[type='checkbox'])) {
+  min-height: 2.125rem;
+  border-radius: 0.375rem;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+
+.settings-fields :is(select, button, label:has(input[type='checkbox'])) {
+  cursor: pointer;
+}
+
+.settings-fields :is(select, input[type='text'], textarea, button:not([data-stepper])) {
+  padding: 0.375rem 0.5rem;
+}
+
+.settings-fields input[type='text'] {
+  min-width: 0;
+  height: 2.125rem;
+}
+
+.settings-fields input[role='spinbutton'] {
+  padding-right: 2rem;
+}
+
+.settings-fields input[role='spinbutton'] + div {
+  height: 2.125rem;
+}
+
+.settings-fields select {
+  min-width: 0;
+  max-width: 100%;
+  text-overflow: ellipsis;
+}
+
+.settings-fields button:is(.p-1, .h-7):has(> svg) {
+  min-height: 1.75rem;
+  min-width: 1.75rem;
+  padding: 0.25rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.settings-fields :is(button:disabled, select:disabled, label:has(input[type='checkbox']:disabled)) {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.settings-fields input[type='checkbox'] {
+  cursor: inherit;
+}
+
+.setting-label,
+.setting-heading {
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  overflow-wrap: anywhere;
+}
+
+.setting-label {
+  font-weight: 500;
+  opacity: 0.85;
+}
+
+.setting-heading {
+  font-weight: 600;
+}
+
+.settings-fields button.color-swatch, .color-swatch {
+  appearance: none;
+  flex: none;
+  width: 2.125rem;
+  height: 2.125rem;
+  padding: 0.1875rem;
+  border: 1px solid color-mix(in srgb, currentColor 24%, transparent);
+  border-radius: 0.375rem;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+
+.color-swatch:enabled:hover {
+  border-color: var(--podchat-accent, currentColor);
+}
+
+.color-swatch:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.color-picker .react-colorful {
+  width: 100%;
+  height: clamp(104px, 24vh, 168px);
+}
+
+.color-picker .react-colorful__hue { height: 16px; }
+.color-picker .react-colorful__pointer { width: 16px; height: 16px; }
+
+.subtitle-search:focus-within { outline: 2px solid currentColor; }
+.subtitle-search button { border-radius: 50%; }
+.subtitle-tools > span { flex: 1 1 0; }
+
+.subtitle-tools button {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 2rem;
+  border-radius: 0.375rem;
+}
+
+.subtitle-tools button[aria-pressed="true"] { background: color-mix(in srgb, currentColor 7%, transparent); }
+.subtitle-tools button:hover { background: color-mix(in srgb, currentColor 10%, transparent); }
+.subtitle-tools svg { width: 1rem; height: 1rem; }
+
+::view-transition-old(root), ::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-new(root) {
+  animation: theme-reveal 420ms cubic-bezier(.22,.68,.18,1);
+}
+
+@keyframes theme-reveal {
+  from { clip-path: circle(0 at var(--theme-origin)); }
+  to { clip-path: circle(var(--theme-radius) at var(--theme-origin)); }
 }
 
 /* Keep keyboard focus visible on controls that reset utility outlines. */

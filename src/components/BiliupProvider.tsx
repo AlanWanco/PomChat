@@ -180,7 +180,7 @@ export function BiliupProvider({ children }: { children: ReactNode }) {
         <BiliupContext.Provider value={value}>
           {children}
           {isOpen && <BiliupModal {...appearance} focusUpload={focusUpload} onClose={closeModal} />}
-          {uploadFailureNotice && !isOpen && <Toast message={uploadFailureNotice.message} type="error" isDarkMode={appearance.isDarkMode} />}
+          {uploadFailureNotice && !isOpen && <Toast message={uploadFailureNotice.message} type="error" isDarkMode={appearance.isDarkMode} themeColor={appearance.themeColor} />}
         </BiliupContext.Provider>
       </BiliupProgressContext.Provider>
     </BiliupFlowStateContext.Provider>

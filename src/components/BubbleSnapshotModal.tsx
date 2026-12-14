@@ -1,4 +1,5 @@
 import type { ToastType } from './ui/Toast';
+import { ColorPicker } from './ui/ColorPicker';
 import { Dialog } from './ui/Dialog';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlignCenter, AlignLeft, AlignRight, Copy, Download, Image as ImageIcon, RotateCcw, X } from 'lucide-react';
@@ -914,12 +915,7 @@ export function BubbleSnapshotModal({
                     <span className="text-xs font-mono px-1.5 py-0.5 rounded" style={{ color: themeColor, backgroundColor: `${themeColor}18` }}>{localBackgroundColor.toUpperCase()}</span>
                   </div>
                   <div className="flex items-center gap-2">
-                    <input
-                      type="color"
-                      value={/^#([0-9a-f]{6})$/i.test(localBackgroundColor) ? localBackgroundColor : '#0F172A'}
-                      onChange={(event) => setLocalBackgroundColor(event.target.value.toUpperCase())}
-                      className="h-9 w-12 rounded border-0 bg-transparent p-0"
-                    />
+                    <ColorPicker theme={uiTheme} language={language} value={/^#[0-9a-f]{6}$/i.test(localBackgroundColor) ? localBackgroundColor : '#0F172A'} onChange={setLocalBackgroundColor} />
                     <input
                       type="text"
                       value={localBackgroundColor}

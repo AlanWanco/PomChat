@@ -1,6 +1,6 @@
 import { parseTimeInput as parseFlexibleTime, correctTimeEndpoint } from '../utils/timeInput';
 import { clampWaveformZoom } from '../utils/waveformZoom';
-import { Play, Pause, SquareSquare, RotateCcw, Volume1, Repeat, Settings2, Clock3, SkipBack, SkipForward, ArrowRight, ArrowLeft, ArrowDown, ChevronUp, ChevronDown } from 'lucide-react';
+import { Play, Pause, SquareSquare, RotateCcw, Volume1, Repeat, Settings2, Clock3, SkipBack, SkipForward, ArrowRight, ArrowLeft, ArrowDown, ChevronDown } from 'lucide-react';
 import { memo, useState, useRef, useEffect, useCallback } from 'react';
 import WaveSurfer from 'wavesurfer.js';
 import RegionsPlugin from 'wavesurfer.js/dist/plugins/regions.esm.js';
@@ -76,9 +76,10 @@ type DragPreviewRangeState = {
 
 const formatTime = (seconds: number) => {
   if (isNaN(seconds) || !isFinite(seconds)) return '00:00.00';
-  const m = Math.floor(seconds / 60);
-  const s = Math.floor(seconds % 60);
-  const cs = Math.floor((seconds % 1) * 100);
+  const ticks = Math.round(seconds * 100);
+  const m = Math.floor(ticks / 6000);
+  const s = Math.floor(ticks / 100) % 60;
+  const cs = ticks % 100;
   return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}.${cs.toString().padStart(2, '0')}`;
 };
 
@@ -123,7 +124,7 @@ export const PlayerControls = memo(function PlayerControls({
   const uiTheme = createThemeTokens(themeColor, isDarkMode);
   const waveformHeight = compactMobile ? 24 : 48;
   const exportBarHeight = compactMobile ? 5 : 6;
-  const exportHandleSize = compactMobile ? 9 : 10;
+  const handleTarget = compactMobile ? 36 : 28;
   const waveformBaseColor = rgba(secondaryThemeColor, isDarkMode ? 0.72 : 0.56);
   const waveformProgressColor = secondaryThemeColor;
   const exportBarBaseColor = rgba(themeColor, isDarkMode ? 0.42 : 0.58);
@@ -164,6 +165,7 @@ export const PlayerControls = memo(function PlayerControls({
     ? EMPTY_WAVEFORM_OVERLAY_METRICS
     : waveformOverlayMetricsState;
   const backgroundSlideDragRef = useRef<{ id: string; edge: 'start' | 'end' | 'move'; initialStart: number; initialEnd: number; anchorTime: number } | null>(null);
+  const [dragTip, setDragTip] = useState<{ x: number; y: number; text: string } | null>(null);
   const [waveformHoverPreview, setWaveformHoverPreview] = useState<{ x: number; time: number } | null>(null);
   const [insertImageHoverLabel, setInsertImageHoverLabel] = useState<{ x: number; y: number; label: string; type?: 'image' | 'text' | 'audio-viz'; image?: string; text?: string } | null>(null);
   const [isBackgroundSlideTrackCollapsed, setIsBackgroundSlideTrackCollapsed] = useState(true);
@@ -198,15 +200,17 @@ export const PlayerControls = memo(function PlayerControls({
     : visiblePlayheadX;
   const clampedExportStart = waveformDuration > 0 ? Math.max(0, Math.min(displayedExportRangeStart, waveformDuration)) : 0;
   const clampedExportEnd = waveformDuration > 0 ? Math.max(clampedExportStart, Math.min(displayedExportRangeEnd, waveformDuration)) : 0;
-  const exportBarStartPercent = waveformDuration > 0 ? (clampedExportStart / waveformDuration) * 100 : 0;
-  const exportBarWidthPercent = waveformDuration > 0 ? ((clampedExportEnd - clampedExportStart) / waveformDuration) * 100 : 0;
+  const rangeLeft = waveformDuration > 0 ? clampedExportStart / waveformDuration * overlayTrackWidth - waveformOverlayMetrics.scrollLeft : 0;
+  const rangeRight = waveformDuration > 0 ? clampedExportEnd / waveformDuration * overlayTrackWidth - waveformOverlayMetrics.scrollLeft : 0;
+  // Split the hit areas even when both endpoints occupy the same pixel.
+  const handleSplit = Math.max(handleTarget, Math.min(waveformViewportWidth - handleTarget, (rangeLeft + rangeRight) / 2));
   const backgroundSlidesBelow = backgroundSlides.filter((slide) => slide.layer !== 'overlay').sort((a, b) => (b.backgroundOrder ?? 0) - (a.backgroundOrder ?? 0));
   const backgroundSlidesAbove = backgroundSlides.filter((slide) => slide.layer === 'overlay').sort((a, b) => (b.overlayOrder ?? 0) - (a.overlayOrder ?? 0));
   const backgroundSlideBarHeight = 3;
-  const backgroundSlideTrackGap = 7;
+  const backgroundSlideTrackGap = 11;
   const backgroundSlideTrackPaddingTop = 10;
   const backgroundSlideTrackPaddingBottom = 4;
-  const backgroundSlideTrackInnerHeight = backgroundSlides.length > 0 ? 12 + backgroundSlides.length * 10 : 0;
+  const backgroundSlideTrackInnerHeight = backgroundSlides.length > 0 ? 12 + backgroundSlides.length * (backgroundSlideBarHeight + backgroundSlideTrackGap) : 0;
   const backgroundSlideTrackContentHeight = Math.min(128, backgroundSlideTrackInnerHeight);
   const backgroundSlideTrackHeight = backgroundSlides.length > 0 ? (isBackgroundSlideTrackCollapsed ? 8 : backgroundSlideTrackContentHeight + backgroundSlideTrackPaddingTop + backgroundSlideTrackPaddingBottom) : 0;
   const backgroundSlideGapToExportBar = backgroundSlides.length > 0 ? 7 : 1;
@@ -243,7 +247,7 @@ export const PlayerControls = memo(function PlayerControls({
           left: `${Math.max(0, Math.min(100, (slide.start / waveformDuration) * 100))}%`,
           width: `${Math.max(0, Math.min(100, ((Math.max(slide.end, slide.start) - slide.start) / waveformDuration) * 100))}%`,
         })),
-      ].filter((slide) => Number.parseFloat(slide.width) > 0)
+      ]
     : [];
   const hasStartRangeSubtitle = Boolean(rangeSubtitle && rangeSubtitle.start >= 0);
   const hasEndRangeSubtitle = Boolean(rangeSubtitle && rangeSubtitle.end >= 0);
@@ -835,44 +839,10 @@ export const PlayerControls = memo(function PlayerControls({
     const handlePointerMove = (event: PointerEvent) => {
       const pointerWaveformDuration = Math.max(duration || 0, defaultExportEnd || 0, exportRangeEnd || 0);
 
-      if (backgroundSlideDragRef.current) {
-        const viewportRect = waveformRef.current?.getBoundingClientRect();
-        if (!viewportRect || pointerWaveformDuration <= 0) {
-          return;
-        }
-        const { scrollElement } = getWaveformOverlayElements();
-        const scrollLeft = scrollElement?.scrollLeft ?? waveformOverlayMetrics.scrollLeft;
-        const relativeX = event.clientX - viewportRect.left + scrollLeft;
-        const contentWidth = waveformOverlayMetrics.wrapperWidth || viewportRect.width;
-        const clampedX = Math.max(0, Math.min(relativeX, contentWidth));
-        const nextTime = Number(((clampedX / contentWidth) * pointerWaveformDuration).toFixed(2));
-        const dragTarget = backgroundSlideDragRef.current;
-
-        if (onBackgroundSlidesChange) {
-          onBackgroundSlidesChange(backgroundSlides.map((slide) => {
-            if (slide.id !== dragTarget.id) return slide;
-            if (dragTarget.edge === 'move') {
-              const durationSpan = Math.max(0, dragTarget.initialEnd - dragTarget.initialStart);
-              const delta = nextTime - dragTarget.anchorTime;
-              const unclampedStart = dragTarget.initialStart + delta;
-              const maxStart = Math.max(0, pointerWaveformDuration - durationSpan);
-              const start = Math.max(0, Math.min(unclampedStart, maxStart));
-              return { ...slide, start, end: start + durationSpan };
-            }
-            if (dragTarget.edge === 'start') {
-              return { ...slide, start: Math.min(nextTime, slide.end) };
-            }
-            return { ...slide, end: Math.max(nextTime, slide.start) };
-          }));
-        }
-        return;
-      }
-
-      const dragTarget = exportRangeDragRef.current;
-      if (!dragTarget || !waveformOverlayMetrics.wrapperWidth) {
-        return;
-      }
-
+      const asset = backgroundSlideDragRef.current;
+      const dragTarget = asset ?? exportRangeDragRef.current;
+      if (!dragTarget || !waveformOverlayMetrics.wrapperWidth) return;
+      const mode = 'edge' in dragTarget ? dragTarget.edge : dragTarget.mode;
       const { scrollElement } = getWaveformOverlayElements();
       const viewportRect = waveformRef.current?.getBoundingClientRect();
       if (!viewportRect || pointerWaveformDuration <= 0) {
@@ -881,42 +851,27 @@ export const PlayerControls = memo(function PlayerControls({
 
       const scrollLeft = scrollElement?.scrollLeft ?? waveformOverlayMetrics.scrollLeft;
       const relativeX = event.clientX - viewportRect.left + scrollLeft;
-      const clampedX = Math.max(0, Math.min(relativeX, waveformOverlayMetrics.wrapperWidth));
-      const nextTime = Number(((clampedX / waveformOverlayMetrics.wrapperWidth) * pointerWaveformDuration).toFixed(2));
-
-      if (dragTarget.mode === 'move') {
-        const durationSpan = Math.max(0, dragTarget.initialEnd - dragTarget.initialStart);
-        const delta = nextTime - dragTarget.anchorTime;
-        const unclampedStart = dragTarget.initialStart + delta;
-        const maxStart = Math.max(0, pointerWaveformDuration - durationSpan);
-        const start = Math.max(0, Math.min(unclampedStart, maxStart));
-        setDragPreviewRangeState({ start, end: start + durationSpan, baseStart: exportRangeStart, baseEnd: exportRangeEnd });
-      } else if (dragTarget.mode === 'start') {
-        setDragPreviewRangeState((previous) => {
-          const current = previous?.baseStart === exportRangeStart && previous.baseEnd === exportRangeEnd ? previous : null;
-          const currentEnd = current?.end ?? exportRangeEnd;
-          return {
-            start: Math.min(nextTime, currentEnd),
-            end: currentEnd,
-            baseStart: exportRangeStart,
-            baseEnd: exportRangeEnd,
-          };
-        });
+      const pointerTime = relativeX / waveformOverlayMetrics.wrapperWidth * pointerWaveformDuration;
+      const delta = pointerTime - dragTarget.anchorTime;
+      const { initialStart, initialEnd } = dragTarget;
+      const span = initialEnd - initialStart;
+      const start = mode === 'end' ? initialStart : Math.max(0, Math.min(
+        mode === 'move' ? pointerWaveformDuration - span : initialEnd,
+        Number((initialStart + delta).toFixed(2)),
+      ));
+      const end = mode === 'start' ? initialEnd : mode === 'move' ? start + span
+        : Math.max(initialStart, Math.min(pointerWaveformDuration, Number((initialEnd + delta).toFixed(2))));
+      const text = mode === 'move' ? formatTime(start) + ' – ' + formatTime(end) : formatTime(mode === 'start' ? start : end);
+      setDragTip({ x: event.clientX, y: event.clientY, text });
+      if (asset) {
+        onBackgroundSlidesChange?.(backgroundSlides.map(slide => slide.id === asset.id ? { ...slide, start, end } : slide));
       } else {
-        setDragPreviewRangeState((previous) => {
-          const current = previous?.baseStart === exportRangeStart && previous.baseEnd === exportRangeEnd ? previous : null;
-          const currentStart = current?.start ?? exportRangeStart;
-          return {
-            start: currentStart,
-            end: Math.max(nextTime, currentStart),
-            baseStart: exportRangeStart,
-            baseEnd: exportRangeEnd,
-          };
-        });
+        setDragPreviewRangeState({ start, end, baseStart: exportRangeStart, baseEnd: exportRangeEnd });
       }
     };
 
     const handlePointerUp = () => {
+      setDragTip(null);
       if (backgroundSlideDragRef.current) {
         backgroundSlideDragRef.current = null;
         document.body.style.userSelect = '';
@@ -935,10 +890,12 @@ export const PlayerControls = memo(function PlayerControls({
 
     window.addEventListener('pointermove', handlePointerMove);
     window.addEventListener('pointerup', handlePointerUp);
+    window.addEventListener('pointercancel', handlePointerUp);
 
     return () => {
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('pointerup', handlePointerUp);
+      window.removeEventListener('pointercancel', handlePointerUp);
     };
   }, [backgroundSlides, defaultExportEnd, dragPreviewRange, duration, exportRangeEnd, exportRangeStart, getWaveformOverlayElements, onBackgroundSlidesChange, onExportRangeChange, waveformOverlayMetrics]);
 
@@ -988,8 +945,7 @@ export const PlayerControls = memo(function PlayerControls({
     const scrollLeft = scrollElement?.scrollLeft ?? waveformOverlayMetrics.scrollLeft;
     const relativeX = clientX - viewportRect.left + scrollLeft;
     const contentWidth = waveformOverlayMetrics.wrapperWidth || viewportRect.width;
-    const clampedX = Math.max(0, Math.min(relativeX, contentWidth));
-    return Number(((clampedX / contentWidth) * pointerWaveformDuration).toFixed(2));
+    return relativeX / contentWidth * pointerWaveformDuration;
   }, [defaultExportEnd, duration, exportRangeEnd, getWaveformOverlayElements, waveformOverlayMetrics.scrollLeft, waveformOverlayMetrics.wrapperWidth]);
   const handleRealWaveformHover = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
     if (waveformVisualDuration <= 0) {
@@ -1011,7 +967,7 @@ export const PlayerControls = memo(function PlayerControls({
   }, []);
 
   return (
-    <div className={`border-t flex flex-col shrink-0 z-20 transition-colors duration-300 [&_.text-xs]:text-sm ${compactMobile ? 'h-auto px-2.5 py-1.5' : 'h-auto px-6 py-2'}`} style={{ backgroundColor: uiTheme.toolbarBg, borderColor: uiTheme.border, boxShadow: `0 -4px 14px ${secondaryThemeColor}16` }}>
+    <div className={`border-t flex flex-col shrink-0 z-20 transition-colors duration-300 [&_.text-xs]:text-sm ${compactMobile ? 'px-2.5 py-1.5' : 'rounded-t-xl px-6 py-2'}`} style={{ backgroundColor: uiTheme.toolbarBg, borderColor: uiTheme.border, boxShadow: compactMobile ? `0 -4px 14px ${secondaryThemeColor}16` : '0 -4px 12px rgb(0 0 0 / 12%)' }}>
       
       {timeMessage && <p role="status" className="text-xs text-amber-600">{timeMessage}</p>}
       {/* Waveform Track */}
@@ -1036,7 +992,16 @@ export const PlayerControls = memo(function PlayerControls({
               <div>{formatTime(regionTooltip.start)} - {formatTime(regionTooltip.end)}</div>
             </div>
           )}
-          {showWaveformContainer && waveformHoverPreview && waveformDuration > 0 && (
+          {dragTip && (
+            <div role="tooltip" className="fixed pointer-events-none z-[9999] rounded-md px-2 py-1 text-xs font-mono whitespace-nowrap shadow-lg"
+              style={{ backgroundColor: uiTheme.panelBgElevated, color: uiTheme.text, border: '1px solid ' + secondaryThemeColor,
+                left: dragTip.x > window.innerWidth - 210 ? dragTip.x - 12 : Math.max(4, dragTip.x + 12),
+                transform: dragTip.x > window.innerWidth - 210 ? 'translateX(-100%)' : undefined,
+                top: dragTip.y < 40 ? dragTip.y + 12 : dragTip.y - 36 }}>
+              {dragTip.text}
+            </div>
+          )}
+          {showWaveformContainer && !dragTip && waveformHoverPreview && waveformDuration > 0 && (
             <div
               className="fixed z-[9999] px-2 py-1 rounded-md text-[0.625rem] font-mono pointer-events-none whitespace-nowrap -translate-x-1/2"
               ref={(el) => {
@@ -1056,16 +1021,14 @@ export const PlayerControls = memo(function PlayerControls({
               {formatTime(waveformHoverPreview.time)}
             </div>
           )}
-          {showWaveformContainer && insertImageHoverLabel && (
+          {showWaveformContainer && !dragTip && insertImageHoverLabel && (
             <div
                 className="fixed px-2 py-1 rounded-md text-[0.625rem] z-[9999] pointer-events-none whitespace-nowrap"
                 style={{
                   left: `${insertImageHoverLabel.x}px`,
                   top: `${insertImageHoverLabel.y}px`,
-                  backgroundColor: isDarkMode
-                    ? `color-mix(in srgb, ${themeColor} 15%, black)`
-                    : `color-mix(in srgb, ${themeColor} 15%, white)`,
-                  color: isDarkMode ? '#ffffff' : '#1f2937',
+                  backgroundColor: uiTheme.panelBgSubtle,
+                  color: uiTheme.text,
                   border: `1px solid ${secondaryThemeColor}`,
                   boxShadow: isDarkMode ? `0 8px 22px ${secondaryThemeColor}22` : `0 8px 20px ${secondaryThemeColor}1A`,
                   transform: insertImageHoverLabel.type === 'text'
@@ -1083,10 +1046,10 @@ export const PlayerControls = memo(function PlayerControls({
             </div>
           )}
           {showWaveformContainer && overlayTrackWidth > 0 && (
-            <div className="relative w-full overflow-visible mb-0.5" style={{ height: `${Math.max(exportHandleSize + 4, 14)}px`, marginTop: backgroundSlides.length > 0 ? `${backgroundSlideTrackHeight + backgroundSlideGapToExportBar}px` : undefined }}>
+            <div className="relative w-full overflow-visible mb-0.5 motion-safe:transition-[margin-top] motion-safe:duration-200 ease-out" style={{ height: handleTarget, marginTop: backgroundSlides.length > 0 ? backgroundSlideTrackHeight + backgroundSlideGapToExportBar : undefined }}>
               {backgroundSlideBars.length > 0 && (
                 <div
-                  className="absolute left-0 right-0 rounded-lg overflow-hidden"
+                  className="absolute left-0 right-0 rounded-lg overflow-hidden motion-safe:transition-[height,top] motion-safe:duration-200 ease-out"
                   style={{
                     top: `${-(backgroundSlideTrackHeight + backgroundSlideGapToExportBar)}px`,
                     height: `${backgroundSlideTrackHeight}px`,
@@ -1145,13 +1108,12 @@ export const PlayerControls = memo(function PlayerControls({
 
                           return <div
                             key={slide.id}
-                            className="absolute group"
+                            className="absolute group touch-none motion-safe:transition-[top,opacity] motion-safe:duration-200 ease-out"
                             style={{
                               left: slide.left,
                               width: slide.width,
                               top: `${isBackgroundSlideTrackCollapsed ? collapsedTop : expandedTop}px`,
                               height: `${backgroundSlideBarHeight}px`,
-                              minWidth: '10px',
                               opacity: isBackgroundSlideTrackCollapsed ? 0.42 : 1,
                               zIndex: isBackgroundSlideTrackCollapsed ? 20 : undefined,
                               pointerEvents: isBackgroundSlideTrackCollapsed ? 'none' : 'auto',
@@ -1161,6 +1123,7 @@ export const PlayerControls = memo(function PlayerControls({
                               if (isBackgroundSlideTrackCollapsed) return;
                               event.preventDefault();
                               event.stopPropagation();
+                              event.currentTarget.setPointerCapture(event.pointerId);
                               backgroundSlideDragRef.current = { id: slide.id, edge: 'move', initialStart: slide.start, initialEnd: slide.end, anchorTime: getPointerTime(event.clientX) };
                               document.body.style.userSelect = 'none';
                               document.body.style.cursor = 'grabbing';
@@ -1200,50 +1163,33 @@ export const PlayerControls = memo(function PlayerControls({
                               backgroundSize: slide.type === 'text' ? '8px 8px' : undefined,
                             }}
                           />
-                          {!isBackgroundSlideTrackCollapsed ? <button
-                            type="button"
-                            className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 rounded-full border"
-                            style={{
-                              left: 0,
-                              width: '10px',
-                              height: '10px',
-                              backgroundColor: uiTheme.panelBgElevated,
-                              borderColor: slide.group === 'background' ? themeColor : secondaryThemeColor,
-                              boxShadow: `0 0 0 1px ${rgba(slide.group === 'background' ? themeColor : secondaryThemeColor, isDarkMode ? 0.24 : 0.16)}`,
-                              cursor: 'ew-resize',
-                              pointerEvents: 'auto',
-                            }}
-                            onPointerDown={(event) => {
-                              event.preventDefault();
-                              event.stopPropagation();
-                              backgroundSlideDragRef.current = { id: slide.id, edge: 'start', initialStart: slide.start, initialEnd: slide.end, anchorTime: slide.start };
-                              document.body.style.userSelect = 'none';
-                              document.body.style.cursor = 'ew-resize';
-                            }}
-                            title={slide.name}
-                          /> : null}
-                          {!isBackgroundSlideTrackCollapsed ? <button
-                            type="button"
-                            className="absolute top-1/2 translate-x-1/2 -translate-y-1/2 rounded-full border"
-                            style={{
-                              right: 0,
-                              width: '10px',
-                              height: '10px',
-                              backgroundColor: uiTheme.panelBgElevated,
-                              borderColor: slide.group === 'background' ? themeColor : secondaryThemeColor,
-                              boxShadow: `0 0 0 1px ${rgba(slide.group === 'background' ? themeColor : secondaryThemeColor, isDarkMode ? 0.24 : 0.16)}`,
-                              cursor: 'ew-resize',
-                              pointerEvents: 'auto',
-                            }}
-                            onPointerDown={(event) => {
-                              event.preventDefault();
-                              event.stopPropagation();
-                              backgroundSlideDragRef.current = { id: slide.id, edge: 'end', initialStart: slide.start, initialEnd: slide.end, anchorTime: slide.end };
-                              document.body.style.userSelect = 'none';
-                              document.body.style.cursor = 'ew-resize';
-                            }}
-                            title={slide.name}
-                          /> : null}
+                          {!isBackgroundSlideTrackCollapsed && (['start', 'end'] as const).map(edge => {
+                            const start = edge === 'start';
+                            const width = Number.parseFloat(slide.width) * overlayTrackWidth / 100;
+                            const offset = Number.parseFloat(slide.left) * overlayTrackWidth / 100 - waveformOverlayMetrics.scrollLeft;
+                            const split = Math.max(16 - offset, Math.min(waveformViewportWidth - offset - 16, width / 2));
+                            const left = start ? Math.max(-offset, Math.min(-8, split - 16))
+                              : Math.min(waveformViewportWidth - offset - 16, Math.max(width - 8, split));
+                            const point = start ? 0 : width;
+                            if (point + offset < 0 || point + offset > waveformViewportWidth + 0.5) return null;
+                            return <button key={edge} type="button"
+                              aria-label={slide.name + ' ' + t(start ? 'export.start' : 'export.end')}
+                              className="absolute top-1/2 -translate-y-1/2 flex items-center justify-center cursor-ew-resize touch-none"
+                              style={{ left, width: 16, height: 14, color: slide.group === 'background' ? uiTheme.text : secondaryThemeColor }}
+                              onPointerDown={event => {
+                                event.preventDefault();
+                                event.stopPropagation();
+                                event.currentTarget.setPointerCapture(event.pointerId);
+                                backgroundSlideDragRef.current = { id: slide.id, edge, initialStart: slide.start, initialEnd: slide.end, anchorTime: getPointerTime(event.clientX) };
+                                document.body.style.userSelect = 'none';
+                                document.body.style.cursor = 'ew-resize';
+                              }}>
+                              <span className="absolute h-2.5 w-px bg-current" style={{ left: point - left - (start ? 0 : 1) }} />
+                              <svg aria-hidden="true" className="relative" width="8" height="10" viewBox="0 0 8 10">
+                                <path transform={start ? undefined : 'translate(8 0) scale(-1 1)'} d="M1 1H4L7 5L4 9H1Z" fill={uiTheme.panelBgElevated} stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
+                              </svg>
+                            </button>;
+                          })}
                           </div>;
                         })()
                       ))}
@@ -1256,8 +1202,9 @@ export const PlayerControls = memo(function PlayerControls({
               {backgroundSlideBars.length > 0 && (
                 <button
                   type="button"
+                  aria-expanded={!isBackgroundSlideTrackCollapsed}
                   onClick={() => setIsBackgroundSlideTrackCollapsed((prev) => !prev)}
-                   className="absolute right-1.5 h-5 w-5 rounded-full border inline-flex items-center justify-center z-10"
+                  className="absolute right-1.5 h-5 w-5 rounded-full border inline-flex items-center justify-center z-10 motion-safe:transition-[top] motion-safe:duration-200 ease-out"
                   style={{
                     top: `${-(backgroundSlideTrackHeight + backgroundSlideGapToExportBar) - 8}px`,
                     borderColor: rgba(secondaryThemeColor, 0.3),
@@ -1267,30 +1214,15 @@ export const PlayerControls = memo(function PlayerControls({
                   }}
                   title={isBackgroundSlideTrackCollapsed ? t('project.expandTimelineEditor') : t('project.collapseTimelineEditor')}
                 >
-                  {isBackgroundSlideTrackCollapsed ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+                  <ChevronDown size={12} className="motion-safe:transition-transform motion-safe:duration-200 ease-out"
+                    style={{ transform: `rotate(${isBackgroundSlideTrackCollapsed ? 180 : 0}deg)` }} />
                 </button>
               )}
-              <div
-                className="absolute left-0 top-0 overflow-hidden"
-                style={{
-                  width: '100%',
-                  height: `${exportBarHeight}px`,
-                  borderRadius: 9999,
-                }}
-              >
+              <div className="absolute inset-0 overflow-hidden">
+                <div className="absolute inset-x-0 top-1/2 -translate-y-1/2 rounded-full"
+                  style={{ height: exportBarHeight, backgroundColor: exportBarBaseColor }} />
                 <div
-                  className="absolute left-0 top-0"
-                  style={{
-                    width: `${overlayTrackWidth}px`,
-                    height: `${exportBarHeight}px`,
-                    transform: `translate(${-waveformOverlayMetrics.scrollLeft}px, 0)`,
-                    backgroundColor: exportBarBaseColor,
-                    borderRadius: 9999,
-                    boxShadow: `inset 0 0 0 1px ${rgba(themeColor, isDarkMode ? 0.2 : 0.12)}`,
-                  }}
-                >
-                  <div
-                    className="absolute top-0 h-full rounded-full"
+                  className="absolute inset-y-0 flex items-center cursor-grab touch-none"
                   onPointerDown={(event) => {
                     event.preventDefault();
                     event.stopPropagation();
@@ -1299,75 +1231,42 @@ export const PlayerControls = memo(function PlayerControls({
                     document.body.style.cursor = 'grabbing';
                   }}
                   style={{
-                    left: `${exportBarStartPercent}%`,
-                    width: `${exportBarWidthPercent}%`,
-                    minWidth: exportBarWidthPercent > 0 ? `${exportHandleSize}px` : 0,
-                    backgroundColor: exportBarFillColor,
-                    boxShadow: `0 0 0 1px ${rgba(secondaryThemeColor, isDarkMode ? 0.3 : 0.18)}, 0 3px 12px ${rgba(secondaryThemeColor, isDarkMode ? 0.26 : 0.18)}`,
-                    cursor: 'grab',
-                    pointerEvents: 'auto',
+                    left: rangeLeft,
+                    width: rangeRight - rangeLeft,
                   }}
                 >
-                  <button
-                    type="button"
-                    className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 rounded-full border pointer-events-auto transition-all duration-150 hover:scale-110"
-                    style={{
-                      left: 0,
-                      width: `${exportHandleSize}px`,
-                      height: `${exportHandleSize}px`,
-                      backgroundColor: uiTheme.panelBgElevated,
-                      borderColor: secondaryThemeColor,
-                      boxShadow: `0 2px 8px ${rgba(secondaryThemeColor, isDarkMode ? 0.3 : 0.18)}`,
-                      touchAction: 'none',
-                    }}
-                    onMouseEnter={(event) => {
-                      event.currentTarget.style.backgroundColor = '#ffffff';
-                      event.currentTarget.style.boxShadow = `0 0 0 3px ${rgba(secondaryThemeColor, isDarkMode ? 0.18 : 0.14)}, 0 4px 14px ${rgba(secondaryThemeColor, isDarkMode ? 0.34 : 0.24)}`;
-                    }}
-                    onMouseLeave={(event) => {
-                      event.currentTarget.style.backgroundColor = uiTheme.panelBgElevated;
-                      event.currentTarget.style.boxShadow = `0 2px 8px ${rgba(secondaryThemeColor, isDarkMode ? 0.3 : 0.18)}`;
-                    }}
-                    onPointerDown={(event) => {
-                      event.preventDefault();
-                      event.stopPropagation();
-                      exportRangeDragRef.current = { mode: 'start', initialStart: exportRangeStart, initialEnd: exportRangeEnd, anchorTime: exportRangeStart };
-                      document.body.style.userSelect = 'none';
-                      document.body.style.cursor = 'ew-resize';
-                    }}
-                    aria-label={t('export.rangeStart')}
-                  />
-                  <button
-                    type="button"
-                    className="absolute top-1/2 -translate-y-1/2 translate-x-1/2 rounded-full border pointer-events-auto transition-all duration-150 hover:scale-110"
-                    style={{
-                      right: 0,
-                      width: `${exportHandleSize}px`,
-                      height: `${exportHandleSize}px`,
-                      backgroundColor: uiTheme.panelBgElevated,
-                      borderColor: secondaryThemeColor,
-                      boxShadow: `0 2px 8px ${rgba(secondaryThemeColor, isDarkMode ? 0.3 : 0.18)}`,
-                      touchAction: 'none',
-                    }}
-                    onMouseEnter={(event) => {
-                      event.currentTarget.style.backgroundColor = '#ffffff';
-                      event.currentTarget.style.boxShadow = `0 0 0 3px ${rgba(secondaryThemeColor, isDarkMode ? 0.18 : 0.14)}, 0 4px 14px ${rgba(secondaryThemeColor, isDarkMode ? 0.34 : 0.24)}`;
-                    }}
-                    onMouseLeave={(event) => {
-                      event.currentTarget.style.backgroundColor = uiTheme.panelBgElevated;
-                      event.currentTarget.style.boxShadow = `0 2px 8px ${rgba(secondaryThemeColor, isDarkMode ? 0.3 : 0.18)}`;
-                    }}
-                    onPointerDown={(event) => {
-                      event.preventDefault();
-                      event.stopPropagation();
-                      exportRangeDragRef.current = { mode: 'end', initialStart: exportRangeStart, initialEnd: exportRangeEnd, anchorTime: exportRangeEnd };
-                      document.body.style.userSelect = 'none';
-                      document.body.style.cursor = 'ew-resize';
-                    }}
-                      aria-label={t('export.rangeEnd')}
-                    />
-                  </div>
+                  <div className="w-full" style={{ height: exportBarHeight, backgroundColor: exportBarFillColor }} />
                 </div>
+                {(['start', 'end'] as const).map(mode => {
+                  const start = mode === 'start';
+                  const edge = start ? rangeLeft : rangeRight;
+                  if (edge < -0.5 || edge > waveformViewportWidth + 0.5) return null;
+                  const left = start
+                    ? Math.max(0, Math.min(edge - handleTarget / 2, handleSplit - handleTarget))
+                    : Math.min(waveformViewportWidth - handleTarget, Math.max(edge - handleTarget / 2, handleSplit));
+                  const label = t(start ? 'export.rangeStart' : 'export.rangeEnd');
+                  return (
+                    <button key={mode} type="button" aria-label={label} title={label}
+                      className="group absolute inset-y-0 flex items-center justify-center touch-none cursor-ew-resize focus-visible:outline-offset-[-2px]"
+                      style={{ left, width: handleTarget, color: exportBarFillColor }}
+                      onPointerDown={event => {
+                        event.preventDefault();
+                        event.currentTarget.setPointerCapture(event.pointerId);
+                        exportRangeDragRef.current = { mode, initialStart: exportRangeStart, initialEnd: exportRangeEnd, anchorTime: getPointerTime(event.clientX) };
+                        document.body.style.userSelect = 'none';
+                        document.body.style.cursor = 'ew-resize';
+                      }}
+                    >
+                      <span className="absolute h-3 w-px bg-current" style={{ left: edge - left - (start ? 0 : 1) }} />
+                      <svg aria-hidden="true" width="10" height="12" viewBox="0 0 18 22"
+                        className="relative"
+                        style={{ transform: start ? undefined : 'scaleX(-1)' }}>
+                        <path d="M3 1H10L17 11L10 21H3Q1 21 1 19V3Q1 1 3 1Z" fill={uiTheme.panelBgElevated} stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
+                        <path d="M6 7L10 11L6 15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                      </svg>
+                    </button>
+                  );
+                })}
               </div>
             </div>
           )}

@@ -18,6 +18,7 @@ interface MenuBarProps {
   onOpenProject: () => void;
   onImportProjectSettings: () => void;
   onSaveProject: () => void;
+  autoSaveProject: boolean;
   onSetAudio: () => void;
   onSetSubtitle: () => void;
   onIncrementalImportSubtitle: () => void;
@@ -37,6 +38,7 @@ interface MenuBarProps {
   onExportConfig: () => void;
   onOpenAbout: () => void;
   onOpenStyleManager: () => void;
+  onOpenGlobalSettings: () => void;
 }
 
 export function MenuBar({
@@ -51,6 +53,7 @@ export function MenuBar({
   onOpenProject,
   onImportProjectSettings,
   onSaveProject,
+  autoSaveProject,
   onSetAudio,
   onSetSubtitle,
   onIncrementalImportSubtitle,
@@ -69,7 +72,8 @@ export function MenuBar({
   onExportAss,
   onExportConfig,
   onOpenAbout,
-  onOpenStyleManager
+  onOpenStyleManager,
+  onOpenGlobalSettings
 }: MenuBarProps) {
   const isWebMode = !window.electron;
   const [activeMenu, setActiveMenu] = useState<string | null>(null);
@@ -139,7 +143,7 @@ export function MenuBar({
           onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = 'transparent'; }}
         >
           <span className="w-3 h-3 rounded-full" style={{ backgroundColor: secondaryThemeColor }}></span>
-          PomChat Studio
+          <span className="hidden md:inline">PomChat Studio</span>
         </button>
 
         {/* File Menu */}
@@ -353,6 +357,35 @@ export function MenuBar({
           </div>
         </div>
       )}
+
+      <div className="mr-4 flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={onOpenGlobalSettings}
+            className={`p-1.5 rounded-md transition-colors ${isDarkMode ? 'hover:bg-gray-800 text-gray-300 hover:text-white' : 'hover:bg-gray-100 text-gray-600 hover:text-gray-900'}`}
+            style={{ border: `1px solid ${secondaryThemeColor}22` }}
+            title={t('globalSettings.title')}
+            aria-label={t('globalSettings.title')}
+          >
+            <Settings size={15} />
+          </button>
+        <button
+          type="button"
+          onClick={() => onSaveProject()}
+          aria-label={t('settings.save')}
+          className="flex items-center gap-1.5 px-2.5 py-1 rounded-md transition-colors text-xs font-medium cursor-pointer"
+          style={{ color: '#fff', backgroundColor: secondaryThemeColor, boxShadow: '0 2px 8px rgba(0,0,0,0.12)' }}
+          title={t('settings.save')}
+        >
+          <Save size={14} />
+          <span className="hidden sm:inline">{t('settings.save')}</span>
+        </button>
+        {autoSaveProject && (
+          <span className="text-[0.6875rem] font-medium" style={{ color: uiTheme.textMuted }} title={t('global.autoSaveProject')}>
+            {t('menu.autoSaveBadge')}
+          </span>
+        )}
+      </div>
     </div>
   );
 }

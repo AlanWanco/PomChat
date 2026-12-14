@@ -3,6 +3,7 @@ import { handleAvatarError } from './utils/avatarFallback';
 import { clampWaveformZoom } from './utils/waveformZoom';
 import { Toast, type ToastType } from './components/ui/Toast';
 import { Dialog } from './components/ui/Dialog';
+import { SettingsDialogPanel } from './components/ui/SettingsDialogPanel';
 import { hasOpenDialog } from './utils/dialogStack';
 import { flushSync } from 'react-dom';
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -26,7 +27,7 @@ import { useAssSubtitle, parseSubtitleSource } from './hooks/useAssSubtitle';
 import { translate, type Language } from './i18n';
 import { createThemeTokens, rgba } from './theme';
 import { buildFontFaceCss, createFontPresetFamilyName, findMatchingFontPresetId, formatFontFamilyValue, replaceFontPresetFamilyReferences, withCjkFontFallback, type FontPresetMap } from './fontPresets';
-import { Camera, PanelLeftClose, PanelLeftOpen, Settings, X } from 'lucide-react';
+import { Camera, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Settings, X } from 'lucide-react';
 import { Tooltip } from './components/ui/Tooltip';
 import type { BackgroundSlideItem } from './remotion/types';
 import { AudioVizAsset } from './remotion/AudioVizAsset';
@@ -232,6 +233,7 @@ type SpeakerImportConflict = {
 };
 
 type ImportProjectSettingsSelection = {
+  speakers: boolean;
   layout: {
     dimensions: boolean;
     fps: boolean;
@@ -251,6 +253,7 @@ type ImportProjectSettingsDialogState = {
   revision: number;
   importedConfig: any;
   conflicts: SpeakerImportConflict[];
+  templates: Array<{ slide: BackgroundSlideItem; missingImage: boolean; selected: boolean }>;
   selection: ImportProjectSettingsSelection;
 };
 
@@ -362,7 +365,7 @@ const DEFAULT_UI_CONFIG = {
   waveformZoomLevel: 50,
   exportFilenameEditorMode: 'simple' as 'simple' | 'advanced',
   exportPreferences: { ...DEFAULT_EXPORT_PREFERENCES },
-  subtitlePanelCompactMode: false,
+  subtitlePanelCompactMode: true,
   recentProject: null as string | null,
   recentProjects: [] as string[],
   bubbleSnapshotBackgroundMode: 'project' as 'project' | 'transparent' | 'solid' | 'custom-image',
@@ -512,6 +515,7 @@ const sanitizeProjectConfig = (parsed: any) => {
       slides: Array.isArray(parsed?.background?.slides)
         ? parsed.background.slides.map((slide: any, index: number) => ({
             id: typeof slide?.id === 'string' && slide.id ? slide.id : `slide-${index + 1}`,
+            isTemplate: slide?.isTemplate === true,
             type: slide?.type === 'text' ? 'text' : slide?.type === 'audio-viz' ? 'audio-viz' : 'image',
             name: typeof slide?.name === 'string'
               ? slide.name
@@ -614,7 +618,7 @@ const sanitizeProjectConfig = (parsed: any) => {
       waveformZoomLevel: typeof parsed?.ui?.waveformZoomLevel === 'number' && Number.isFinite(parsed.ui.waveformZoomLevel) ? clampWaveformZoom(parsed.ui.waveformZoomLevel) : 50,
       exportFilenameEditorMode: readExportPreferences(parsed).filenameEditorMode,
       exportPreferences: readExportPreferences(parsed),
-      subtitlePanelCompactMode: parsed?.ui?.subtitlePanelCompactMode === true,
+      subtitlePanelCompactMode: parsed?.ui?.subtitlePanelCompactMode !== false,
       recentProject: typeof parsed?.ui?.recentProject === 'string' ? parsed.ui.recentProject : null,
       recentProjects: Array.isArray(parsed?.ui?.recentProjects) ? parsed.ui.recentProjects.filter((item: unknown) => typeof item === 'string').slice(0, 10) : [],
       bubbleSnapshotBackgroundMode: parsed?.ui?.bubbleSnapshotBackgroundMode === 'transparent' || parsed?.ui?.bubbleSnapshotBackgroundMode === 'solid' || parsed?.ui?.bubbleSnapshotBackgroundMode === 'custom-image' ? parsed.ui.bubbleSnapshotBackgroundMode : DEFAULT_UI_CONFIG.bubbleSnapshotBackgroundMode,
@@ -1367,6 +1371,44 @@ function areAnyImportGroupOptionsEnabled(group: Record<string, boolean>) {
   return Object.values(group).some(Boolean);
 }
 
+function WorkspaceSidebar({ open, side, width, borderColor, children }: {
+  open: boolean;
+  side: 'left' | 'right';
+  width: number;
+  borderColor: string;
+  children: React.ReactNode;
+}) {
+  const panel = useRef<HTMLDivElement>(null);
+  const [mounted, setMounted] = useState(open);
+  const previousOpen = useRef(open);
+
+  useLayoutEffect(() => {
+    const element = panel.current;
+    if (!element || previousOpen.current === open) return;
+    previousOpen.current = open;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setMounted(open);
+      return;
+    }
+    const margin = side === 'left' ? 'marginLeft' : 'marginRight';
+    const start = mounted ? getComputedStyle(element)[margin] : `${-width}px`;
+    element.getAnimations().forEach(animation => animation.cancel());
+    if (open) setMounted(true);
+    const animation = element.animate([{ [margin]: start }, { [margin]: open ? '0px' : `${-width}px` }], {
+      duration: 180, easing: 'ease-out', fill: open ? 'none' : 'forwards',
+    });
+    animation.onfinish = () => setMounted(open);
+  }, [open, mounted, side, width]);
+
+  if (!open && !mounted) return null;
+  return (
+    <div ref={panel} inert={!open} style={{ width, borderColor }}
+      className={`relative isolate h-full shrink-0 overflow-hidden shadow-md ${side === 'left' ? 'first:z-10 rounded-r-xl border-r' : 'rounded-l-xl border-l'}`}>
+      {children}
+    </div>
+  );
+}
+
 function App() {
   const biliup = useBiliupActions();
   const getSpeakerNameSnapshot = (speakers: Record<string, any>) =>
@@ -1417,6 +1459,7 @@ function App() {
   const [audioVolume, setAudioVolume, audioVolumeRef] = useLiveState(() => persistedAudioVolume);
   const [waveformZoomLevel, setWaveformZoomLevel, waveformZoomLevelRef] = useLiveState(() => persistedWaveformZoomLevel);
   const [showSettings, setShowSettings] = useState(false);
+  const [showGlobalSettings, setShowGlobalSettings] = useState(false);
   const [showSubtitlePanel, setShowSubtitlePanel] = useState(true);
   const [subtitlePanelCompactMode, setSubtitlePanelCompactMode, subtitlePanelCompactModeRef] = useLiveState(() => Boolean(config.ui?.subtitlePanelCompactMode));
   
@@ -1513,6 +1556,12 @@ function App() {
   const [projectChangeTick, setProjectChangeTick] = useState(0);
   const [speakerReplaceDialog, setSpeakerReplaceDialog] = useState<SpeakerReplaceDialogState | null>(null);
   const [importProjectSettingsDialog, setImportProjectSettingsDialog] = useState<ImportProjectSettingsDialogState | null>(null);
+  const canImportSettings = importProjectSettingsDialog && (
+    importProjectSettingsDialog.selection.speakers
+    || areAnyImportGroupOptionsEnabled(importProjectSettingsDialog.selection.layout)
+    || areAnyImportGroupOptionsEnabled(importProjectSettingsDialog.selection.background)
+    || importProjectSettingsDialog.templates.some((item) => item.selected && !item.missingImage)
+  );
   const [projectResourceCheckDialog, setProjectResourceCheckDialog] = useState<ProjectResourceCheckDialogState | null>(null);
   const [unsavedProjectDialog, setUnsavedProjectDialog] = useState<UnsavedProjectDialogState | null>(null);
   const exportProgressActiveRef = useRef(false);
@@ -1524,6 +1573,7 @@ function App() {
   const autoSavedTitleTimeoutRef = useRef<number | null>(null);
   const pendingUnsavedProjectActionRef = useRef<(() => void | Promise<void>) | null>(null);
   const simpleModeCustomFilenameRef = useRef(readExportPreferences(config).simpleCustomFilename);
+  const simpleTemplateRef = useRef(readExportPreferences(config).simpleFilenameTemplate);
   const isProjectDirtyRef = useRef(false);
   const pendingElectronAppCloseRef = useRef(false);
   const advancedModeCustomFilenameRef = useRef(readExportPreferences(config).advancedCustomFilename);
@@ -1550,6 +1600,7 @@ function App() {
     outputPath: exportOutputPathRef.current,
     filenameEditorMode: exportFilenameEditorModeRef.current,
     filenameTemplate: filenameTemplateRef.current,
+    simpleFilenameTemplate: exportFilenameEditorModeRef.current === 'simple' ? filenameTemplateRef.current : simpleTemplateRef.current,
     customFilename: customFilenameRef.current,
     simpleCustomFilename: simpleModeCustomFilenameRef.current,
     advancedCustomFilename: advancedModeCustomFilenameRef.current,
@@ -1851,6 +1902,7 @@ function App() {
     exportRangeTouchedRef.current = snapshot.exportRangeTouched;
     setPersistedCustomFilename(snapshot.persistedCustomFilename);
     simpleModeCustomFilenameRef.current = snapshot.filenameDrafts.simple;
+    simpleTemplateRef.current = readExportPreferences(snapshot.config).simpleFilenameTemplate;
     advancedModeCustomFilenameRef.current = snapshot.filenameDrafts.advanced;
     insertImageDragRef.current = null;
     pointerInteractionRef.current = false;
@@ -4119,31 +4171,19 @@ const [previewScale, setPreviewScale] = useState(1);
 
   const handleFilenameEditorModeChange = useCallback((nextMode: 'simple' | 'advanced') => {
     pushHistorySnapshot();
-    if (exportFilenameEditorMode === 'simple' && filenameTemplate === 'custom') {
-      simpleModeCustomFilenameRef.current = customFilename;
+    if (exportFilenameEditorMode === 'simple') {
+      simpleTemplateRef.current = filenameTemplate;
+      if (filenameTemplate === 'custom') simpleModeCustomFilenameRef.current = customFilename;
     }
     if (exportFilenameEditorMode === 'advanced' && filenameTemplate === 'custom') {
       advancedModeCustomFilenameRef.current = customFilename;
     }
 
-    setExportFilenameEditorMode((prev) => (prev === nextMode ? prev : nextMode));
-    if (nextMode === 'advanced') {
-      setFilenameTemplate((prev) => (prev === 'custom' ? prev : 'custom'));
-      setCustomFilename((prev) => (prev === advancedModeCustomFilenameRef.current ? prev : advancedModeCustomFilenameRef.current));
-      markProjectDirty();
-      return;
-    }
-
-    if (simpleModeCustomFilenameRef.current.trim()) {
-      setFilenameTemplate('custom');
-      setCustomFilename((prev) => (prev === simpleModeCustomFilenameRef.current ? prev : simpleModeCustomFilenameRef.current));
-      markProjectDirty();
-      return;
-    }
-
-    if (filenameTemplate === 'custom') {
-      setFilenameTemplate('default');
-    }
+    setExportFilenameEditorMode(nextMode);
+    setFilenameTemplate(nextMode === 'advanced' ? 'custom' : simpleTemplateRef.current);
+    const draft = nextMode === 'advanced' ? advancedModeCustomFilenameRef.current : simpleModeCustomFilenameRef.current;
+    setCustomFilename(draft);
+    setPersistedCustomFilename(draft);
     markProjectDirty();
   }, [customFilename, exportFilenameEditorMode, filenameTemplate, markProjectDirty, pushHistorySnapshot]);
 
@@ -4249,6 +4289,7 @@ const [previewScale, setPreviewScale] = useState(1);
     setCustomFilename(preferences.customFilename);
     setPersistedCustomFilename(preferences.customFilename);
     simpleModeCustomFilenameRef.current = preferences.simpleCustomFilename;
+    simpleTemplateRef.current = preferences.simpleFilenameTemplate;
     advancedModeCustomFilenameRef.current = preferences.advancedCustomFilename;
   }, [config.ui?.exportPreferences]);
 
@@ -6087,9 +6128,12 @@ const [previewScale, setPreviewScale] = useState(1);
       setImportProjectSettingsDialog(null);
       return;
     }
-    pushHistorySnapshot();
-    setConfig((prev: any) => {
-      const nextSpeakers = { ...(prev?.speakers || {}) };
+    const copies = payload.templates
+      .filter((item) => item.selected && !item.missingImage)
+      .map(({ slide }) => ({ slide, id: `slide-${crypto.randomUUID()}` }));
+    const mergeSpeakers = (currentSpeakers: Record<string, { name?: string }>) => {
+      if (!payload.selection.speakers) return currentSpeakers;
+      const nextSpeakers = { ...currentSpeakers };
       const handledSpeakerKeys = new Set<string>();
 
       payload.conflicts.forEach((conflict) => {
@@ -6125,13 +6169,28 @@ const [previewScale, setPreviewScale] = useState(1);
           name: nextKey === sourceKey ? (speaker?.name || sourceKey) : getUniqueSpeakerName(nextSpeakers, speaker?.name || sourceKey),
         };
       });
+      return nextSpeakers;
+    };
 
+    pushHistorySnapshot();
+    setConfig((prev: any) => {
+      const slides: BackgroundSlideItem[] = prev.background?.slides || [];
+      let nextSlides = slides;
+      if (copies.length) {
+        const appended = copies.map(({ slide, id }) => ({ ...slide, id }));
+        for (const key of ['backgroundOrder', 'overlayOrder'] as const) {
+          const last = slides.reduce((max, slide, index) => Math.max(max, slide[key] ?? index), -1);
+          const ordered = [...appended].sort((a, b) => (a[key] ?? 0) - (b[key] ?? 0));
+          ordered.forEach((slide, index) => { slide[key] = last + index + 1; });
+        }
+        nextSlides = slides.concat(appended);
+      }
       return {
         ...prev,
         fps: payload.selection.layout.fps ? (payload.importedConfig?.fps ?? prev?.fps) : prev?.fps,
         dimensions: payload.selection.layout.dimensions ? (payload.importedConfig?.dimensions ?? prev?.dimensions) : prev?.dimensions,
         chatLayout: payload.selection.layout.chatLayout ? (payload.importedConfig?.chatLayout ?? prev?.chatLayout) : prev?.chatLayout,
-        background: areAnyImportGroupOptionsEnabled(payload.selection.background) && payload.importedConfig?.background
+        background: copies.length || areAnyImportGroupOptionsEnabled(payload.selection.background)
           ? {
               ...(prev?.background || {}),
               ...(payload.selection.background.fit ? {
@@ -6147,10 +6206,10 @@ const [previewScale, setPreviewScale] = useState(1);
               ...(payload.selection.background.image ? {
                 image: payload.importedConfig.background.image,
               } : {}),
-              slides: prev?.background?.slides || [],
+              slides: nextSlides,
             }
           : prev?.background,
-        speakers: nextSpeakers,
+        speakers: mergeSpeakers(prev.speakers),
       };
     });
     setImportProjectSettingsDialog(null);
@@ -6167,6 +6226,25 @@ const [previewScale, setPreviewScale] = useState(1);
     const importRevision = getHistory().revision;
     const targetProjectPath = projectPathRef.current;
     const validatedConfig = validateProjectConfig(parsed);
+    const marked: BackgroundSlideItem[] = validatedConfig.background.slides.filter((slide: BackgroundSlideItem) => slide.isTemplate);
+    const resources = marked.flatMap((slide, index) => {
+      if (slide.type !== 'image') return [];
+      const value = resolveAssetPathAgainstProject(slide.image, sourcePath);
+      return value && looksLikeLocalFsPath(value) ? [{ id: String(index), value }] : [];
+    });
+    const inspection = resources.length && window.electron
+      ? await window.electron.inspectProjectResources({ projectFilePath: sourcePath, resources })
+      : [];
+    const inspected = new Map(inspection.map((item) => [Number(item.id), item]));
+    const templates = marked.map((slide, index) => {
+      const result = inspected.get(index);
+      const image = result?.resolvedValue || slide.image?.trim() || '';
+      return {
+        slide: slide.type === 'image' ? { ...slide, image } : slide,
+        missingImage: slide.type === 'image' && (!image || result?.state === 'missing'),
+        selected: false,
+      };
+    });
     const resolveImportedSettingPath = async (value: string | undefined) => {
       const trimmed = String(value || '').trim();
       if (!trimmed) {
@@ -6274,7 +6352,7 @@ const [previewScale, setPreviewScale] = useState(1);
     if (!isProjectLifecycleCurrent(lifecycle) || getHistory().revision !== importRevision) {
       return;
     }
-    if (!hasLayoutChange && !hasSpeakerChange) {
+    if (!hasLayoutChange && !hasSpeakerChange && !templates.length) {
       showToast(t('app.projectSettingsNoChanges'));
       return;
     }
@@ -6285,7 +6363,9 @@ const [previewScale, setPreviewScale] = useState(1);
       revision: importRevision,
       importedConfig,
       conflicts,
+      templates,
       selection: {
+        speakers: true,
         layout: {
           dimensions: true,
           fps: true,
@@ -6299,7 +6379,7 @@ const [previewScale, setPreviewScale] = useState(1);
         },
       },
     });
-  }, [applyImportedProjectSettings, captureProjectLifecycle, configRef, getHistory, isProjectLifecycleCurrent, projectPathRef, showToast, t, validateProjectConfig]);
+  }, [captureProjectLifecycle, configRef, getHistory, isProjectLifecycleCurrent, looksLikeLocalFsPath, projectPathRef, showToast, t, validateProjectConfig]);
 
   const handleNewProjectNow = async (initialOverrides?: any) => {
     const lifecycle = captureProjectLifecycle();
@@ -7785,7 +7865,7 @@ const [previewScale, setPreviewScale] = useState(1);
 
   const textClass = isDarkMode ? "text-white" : "text-gray-900";
   const canvasBg = isDarkMode ? "bg-[#111]" : "bg-gray-200/50";
-  const dividerClass = isDarkMode ? "hover:opacity-100" : "hover:opacity-100";
+  const dividerClass = 'relative z-40 w-1 -mx-0.5 h-full cursor-col-resize shrink-0';
   const defaultExportRange = getDefaultExportRange();
   const previewRenderTime = useMemo(() => {
     const fps = Math.max(1, config.fps || 60);
@@ -7993,7 +8073,6 @@ const [previewScale, setPreviewScale] = useState(1);
     handleBulkDeleteSubtitles,
     handleBulkUpdateSubtitleSpeaker,
     handleBulkUpdateSubtitleVisibility,
-    handleSaveConfig,
     pushHistorySnapshot,
     markProjectDirty,
     previewHistoryChange,
@@ -8010,7 +8089,6 @@ const [previewScale, setPreviewScale] = useState(1);
       handleBulkDeleteSubtitles,
       handleBulkUpdateSubtitleSpeaker,
       handleBulkUpdateSubtitleVisibility,
-      handleSaveConfig,
       pushHistorySnapshot,
       markProjectDirty,
       previewHistoryChange,
@@ -8038,7 +8116,6 @@ const [previewScale, setPreviewScale] = useState(1);
   const handleUiFontScaleChangeStable = useCallback((value: number) => {
     latestPanelHandlersRef.current.previewHistoryChange('uiFontScale', () => setUiFontScale(value));
   }, [setUiFontScale]);
-  const handleCloseSettingsStable = useCallback(() => setShowSettings(false), []);
   const handleToggleMobileBottomPanelStable = useCallback(() => {
     setIsMobileBottomPanelCollapsed((prev) => !prev);
   }, []);
@@ -8048,9 +8125,6 @@ const [previewScale, setPreviewScale] = useState(1);
   const handleEditInsertImagePlayerStable = useCallback((id: string) => {
     openInsertImageEditorAtStart(id, { ensureSettingsVisible: true, ensureProjectTab: true });
   }, [openInsertImageEditorAtStart]);
-  const handleSaveConfigStable = useCallback((options?: { silent?: boolean }) => {
-    latestPanelHandlersRef.current.handleSaveConfig(options);
-  }, []);
   const handleUpdateSubtitleStable = useCallback((id: string, updates: Parameters<typeof handleUpdateSubtitle>[1]) => {
     return latestPanelHandlersRef.current.handleUpdateSubtitle(id, updates);
   }, []);
@@ -8302,6 +8376,70 @@ const [previewScale, setPreviewScale] = useState(1);
     </Dialog>
   ) : null;
 
+  const sidebarToggleClass = `inline-flex items-center justify-center p-1.5 rounded transition-colors ${isDarkMode ? 'hover:bg-gray-800 text-gray-400' : 'hover:bg-gray-100 text-gray-600'}`;
+  const globalSettings = showGlobalSettings && (
+    <Dialog aria-label={t('globalSettings.title')} onClose={() => setShowGlobalSettings(false)} className="fixed inset-0 z-[120] flex items-center justify-center px-4 py-6" style={{ backgroundColor: isDarkMode ? 'rgba(2, 6, 23, 0.72)' : 'rgba(15, 23, 42, 0.48)' }}>
+      <SettingsDialogPanel
+        className="h-[85dvh]" theme={uiTheme} themeColor={themeColor} secondaryThemeColor={secondaryThemeColor} isDarkMode={isDarkMode}
+        badge={<><Settings size={12} /> PomChat Studio</>} title={t('globalSettings.title')}
+        closeLabel={t('common.close')} onClose={() => setShowGlobalSettings(false)}
+      >
+        <div className="min-h-0 flex-1">
+              <SettingsPanel
+                config={config}
+                onConfigChange={handleSettingsConfigChange}
+                onConfigAndPresetsChange={handleConfigAndPresetsChange}
+                onConfigPreviewChange={applyDebouncedConfigChange}
+                audioVizStatus={audioVizStatus}
+                audioDuration={duration}
+                onHistoryInteractionStart={handleHistoryInteractionStart}
+                onHistoryInteractionEnd={handleHistoryInteractionEnd}
+                isDarkMode={isDarkMode}
+                language={language}
+                themeColor={themeColor}
+                secondaryThemeColor={secondaryThemeColor}
+                autoSaveProject={autoSaveProject}
+                projectAssetsCacheEnabled={projectAssetsCacheEnabled}
+                proxy={proxyState}
+                onThemeColorChange={handleThemeColorChangeTracked}
+                onSecondaryThemeColorChange={handleSecondaryThemeColorChangeTracked}
+                onAutoSaveProjectChange={handleAutoSaveProjectChangeStable}
+                uiFontScale={uiFontScale}
+                onUiFontScaleChange={handleUiFontScaleChangeStable}
+                onProjectAssetsCacheEnabledChange={handleProjectAssetsCacheEnabledChangeTracked}
+                onProxyChange={handleProxyChangeTracked}
+                onLanguageChange={handleLanguageChangeTracked}
+                onThemeChange={handleThemeModeChangeTracked}
+                settingsPosition={settingsPosition}
+                onPositionChange={handlePositionChangeTracked}
+                showToast={showToast}
+                presets={presets}
+                onPresetsChange={handlePresetsChangeTracked}
+                annotationPresets={annotationPresets}
+                onAnnotationPresetsChange={handleAnnotationPresetsChangeTracked}
+                fontPresets={fontPresets}
+                onFontPresetsChange={handleFontPresetsChangeTracked}
+                onRequestRemoveSpeaker={handleRequestRemoveSpeaker}
+                globalOnly
+                activeTab="global"
+                setActiveTab={setActiveTab}
+                onSelectImage={handleSelectImage}
+                onOpenPresetInStyleManager={openStyleManagerAtPreset}
+                resolveAssetSrc={resolvePath}
+                projectPath={projectPath}
+                onCopyRemoteAssetsToProject={handleCopyRemoteAssetsToProject}
+                onCopyLocalAssetsToProject={handleCopyLocalAssetsToProject}
+                onRefreshRemoteAssetCache={handleRefreshRemoteAssetCache}
+                resourceActionBusy={projectResourceActionBusy}
+                projectResourceActionReport={projectResourceActionReport}
+                copyRemoteAssetsCount={resourceActionAvailability.copyRemoteAssetsCount}
+                copyLocalAssetsCount={resourceActionAvailability.copyLocalAssetsCount}
+                refreshRemoteAssetCacheCount={resourceActionAvailability.refreshRemoteAssetCacheCount}
+              />
+        </div>
+      </SettingsDialogPanel>
+    </Dialog>
+  );
   if (!projectPath) {
     return (
       <div className="relative w-full h-[100dvh]" style={{ background: appBackground, color: uiTheme.text, ['--pomchat-scrollbar-thumb' as any]: `${secondaryThemeColor}77`, ['--pomchat-scrollbar-thumb-hover' as any]: `${secondaryThemeColor}AA`, ['--pomchat-number-spin-color' as any]: secondaryThemeColor }} onDragOver={handleAppDragOver} onDragLeave={handleAppDragLeave} onDrop={handleAppDrop}>
@@ -8342,7 +8480,7 @@ const [previewScale, setPreviewScale] = useState(1);
           onOpenProject={handleOpenProject} 
           onOpenRecent={handleOpenRecentProject}
           onRemoveRecent={removeRecentProject}
-          onOpenSettings={() => setShowSettings(true)}
+          onOpenSettings={() => setShowGlobalSettings(true)}
           onOpenBiliup={() => biliup.open()}
           recentProject={recentProject}
           recentProjects={config.ui?.recentProjects ?? DEFAULT_UI_CONFIG.recentProjects}
@@ -8352,69 +8490,7 @@ const [previewScale, setPreviewScale] = useState(1);
           secondaryThemeColor={secondaryThemeColor}
         />
 
-        {showSettings && (
-          <div className="absolute inset-y-0 right-0 z-[120] flex">
-            <div
-              className="absolute inset-0 bg-black/20"
-              onClick={() => setShowSettings(false)}
-            />
-            <div style={{ width: shouldHideSidePanels ? Math.min(windowWidth - 24, 420) : settingsWidth }} className="relative h-full shrink-0 flex flex-col min-h-0 overflow-hidden shadow-2xl">
-              <SettingsPanel
-                config={config}
-                onConfigChange={handleSettingsConfigChange}
-                onConfigAndPresetsChange={handleConfigAndPresetsChange}
-                onConfigPreviewChange={applyDebouncedConfigChange}
-                audioVizStatus={audioVizStatus}
-                audioDuration={duration}
-                onHistoryInteractionStart={handleHistoryInteractionStart}
-                onHistoryInteractionEnd={handleHistoryInteractionEnd}
-                isDarkMode={isDarkMode}
-                language={language}
-                themeColor={themeColor}
-                secondaryThemeColor={secondaryThemeColor}
-                autoSaveProject={autoSaveProject}
-                projectAssetsCacheEnabled={projectAssetsCacheEnabled}
-                proxy={proxyState}
-                onThemeColorChange={handleThemeColorChangeTracked}
-                onSecondaryThemeColorChange={handleSecondaryThemeColorChangeTracked}
-                onAutoSaveProjectChange={handleAutoSaveProjectChangeStable}
-                uiFontScale={uiFontScale}
-                onUiFontScaleChange={handleUiFontScaleChangeStable}
-                onProjectAssetsCacheEnabledChange={handleProjectAssetsCacheEnabledChangeTracked}
-                onProxyChange={handleProxyChangeTracked}
-                onLanguageChange={handleLanguageChangeTracked}
-                onThemeChange={handleThemeModeChangeTracked}
-                settingsPosition={settingsPosition}
-                onPositionChange={handlePositionChangeTracked}
-                onClose={handleCloseSettingsStable}
-                onSave={handleSaveConfigStable}
-                showToast={showToast}
-                presets={presets}
-                onPresetsChange={handlePresetsChangeTracked}
-                annotationPresets={annotationPresets}
-                onAnnotationPresetsChange={handleAnnotationPresetsChangeTracked}
-                fontPresets={fontPresets}
-                onFontPresetsChange={handleFontPresetsChangeTracked}
-                onRequestRemoveSpeaker={handleRequestRemoveSpeaker}
-                globalOnly
-                activeTab={activeTab}
-                setActiveTab={setActiveTab}
-                onSelectImage={handleSelectImage}
-                onOpenPresetInStyleManager={openStyleManagerAtPreset}
-                resolveAssetSrc={resolvePath}
-                projectPath={projectPath}
-                onCopyRemoteAssetsToProject={handleCopyRemoteAssetsToProject}
-                onCopyLocalAssetsToProject={handleCopyLocalAssetsToProject}
-                onRefreshRemoteAssetCache={handleRefreshRemoteAssetCache}
-                resourceActionBusy={projectResourceActionBusy}
-                projectResourceActionReport={projectResourceActionReport}
-                copyRemoteAssetsCount={resourceActionAvailability.copyRemoteAssetsCount}
-                copyLocalAssetsCount={resourceActionAvailability.copyLocalAssetsCount}
-                refreshRemoteAssetCacheCount={resourceActionAvailability.refreshRemoteAssetCacheCount}
-              />
-            </div>
-          </div>
-        )}
+        {globalSettings}
 
         {isDragOver && (
           <div className="absolute inset-0 z-[140] backdrop-blur-sm border-2 border-dashed flex items-center justify-center pointer-events-none" style={{ backgroundColor: uiTheme.accentSoft, borderColor: uiTheme.accentBorder }}>
@@ -8423,7 +8499,7 @@ const [previewScale, setPreviewScale] = useState(1);
             </div>
           </div>
         )}
-        {toastMessage && <Toast isDarkMode={isDarkMode} message={toastMessage} type={toastType} />}
+        {toastMessage && <Toast isDarkMode={isDarkMode} themeColor={themeColor} message={toastMessage} type={toastType} />}
         {projectResourceCheckModal}
         {unsavedProjectDialog ? (
           <Dialog aria-label={unsavedProjectDialog.title} onClose={resolvingUnsavedProject ? undefined : handleCancelUnsavedProject} className="fixed inset-0 z-[180] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
@@ -8460,8 +8536,9 @@ const [previewScale, setPreviewScale] = useState(1);
       onDrop={handleAppDrop}
 
     >
-      
+      {globalSettings}
       <MenuBar 
+        onOpenGlobalSettings={() => setShowGlobalSettings(true)}
         shouldHideSidePanels={shouldHideSidePanels}
         isDarkMode={isDarkMode}
         projectPath={projectPath}
@@ -8474,6 +8551,7 @@ const [previewScale, setPreviewScale] = useState(1);
         onOpenProject={handleOpenProject}
         onImportProjectSettings={handleImportProjectSettings}
         onSaveProject={handleSaveProject}
+        autoSaveProject={autoSaveProject}
         onSetAudio={handleSetAudio}
         onSetSubtitle={handleSetSubtitle}
         onIncrementalImportSubtitle={handleIncrementalImportSubtitle}
@@ -8545,12 +8623,13 @@ const [previewScale, setPreviewScale] = useState(1);
       />
 
       {/* TOP SECTION: Panels + Workspace */}
-      <div className="flex-1 flex overflow-hidden min-h-0 relative">
+      <div className={`flex-1 flex overflow-hidden min-h-0 relative ${canvasBg}`}>
+        <div aria-hidden="true" className="absolute inset-x-0 top-0 h-12" style={{ backgroundColor: uiTheme.toolbarBg }} />
         
         {/* LEFT PANELS */}
         <div className="flex h-full shrink-0 z-20 relative min-h-0">
-          {!shouldHideSidePanels && showSubtitlePanel && (
-            <div style={{ width: subtitleWidth }} className="h-full border-r border-gray-800 shrink-0 flex flex-col min-h-0 overflow-hidden">
+          {!shouldHideSidePanels && (
+            <WorkspaceSidebar open={showSubtitlePanel} side="left" width={subtitleWidth} borderColor={uiTheme.border}>
               <SubtitlePanel 
                 subtitles={subtitles}
                 activeSubtitleId={activeSubtitleId}
@@ -8576,18 +8655,17 @@ const [previewScale, setPreviewScale] = useState(1);
                 projectAssetsCacheEnabled={projectAssetsCacheEnabled}
                 showToast={showToast}
               />
-            </div>
+            </WorkspaceSidebar>
           )}
           {!shouldHideSidePanels && showSubtitlePanel && (
             <div 
-              className={`w-1 h-full cursor-col-resize shrink-0 transition-colors ${dividerClass}`}
-              style={{ backgroundColor: uiTheme.border }}
+              className={dividerClass}
               onMouseDown={(e) => startResizing(e, 'subtitle')}
             />
           )}
           
-          {settingsPosition === 'left' && showSettings && !shouldHideSidePanels && (
-            <div style={{ width: settingsWidth }} className="h-full shrink-0 flex flex-col min-h-0 overflow-hidden">
+          {settingsPosition === 'left' && !shouldHideSidePanels && (
+            <WorkspaceSidebar open={showSettings} side="left" width={settingsWidth} borderColor={uiTheme.border}>
               <SettingsPanel 
                 config={config} 
                 onConfigChange={handleSettingsConfigChange}
@@ -8610,8 +8688,6 @@ const [previewScale, setPreviewScale] = useState(1);
                 onThemeChange={handleThemeModeChangeTracked}
                 settingsPosition={settingsPosition}
                 onPositionChange={handlePositionChangeTracked}
-                onClose={() => setShowSettings(false)}
-                onSave={handleSaveProject}
                 showToast={showToast}
                 presets={presets}
                    onPresetsChange={handlePresetsChangeTracked}
@@ -8642,19 +8718,18 @@ const [previewScale, setPreviewScale] = useState(1);
                      copyLocalAssetsCount={resourceActionAvailability.copyLocalAssetsCount}
                      refreshRemoteAssetCacheCount={resourceActionAvailability.refreshRemoteAssetCacheCount}
                    />
-            </div>
+            </WorkspaceSidebar>
           )}
           {settingsPosition === 'left' && showSettings && !shouldHideSidePanels && (
             <div 
-              className={`w-1 h-full cursor-col-resize shrink-0 transition-colors ${dividerClass}`}
-              style={{ backgroundColor: uiTheme.border }}
+              className={dividerClass}
               onMouseDown={(e) => startResizing(e, 'settings')}
             />
           )}
         </div>
 
         {/* Main Workspace */}
-        <div className="flex-1 flex flex-col min-w-0 min-h-0 h-full relative">
+        <div className="flex-1 flex flex-col min-w-0 min-h-0 h-full relative isolate">
           
           {/* Top Toolbar */}
           <div className="h-12 border-b flex items-center px-4 justify-between shrink-0 z-30 shadow-sm" style={{ backgroundColor: uiTheme.toolbarBg, borderColor: uiTheme.border }}>
@@ -8678,7 +8753,9 @@ const [previewScale, setPreviewScale] = useState(1);
                         return next;
                       });
                     }}
-                    className={`p-1.5 rounded transition-colors mr-2 ${isDarkMode ? 'hover:bg-gray-800 text-gray-400' : 'hover:bg-gray-100 text-gray-600'}`}
+                    className={sidebarToggleClass}
+                    aria-expanded={showSubtitlePanel}
+                    aria-label={t('project.toggleSubtitleList')}
                     title={t('project.toggleSubtitleList')}
                   >
                     {showSubtitlePanel ? <PanelLeftClose size={18} /> : <PanelLeftOpen size={18} />}
@@ -8699,6 +8776,14 @@ const [previewScale, setPreviewScale] = useState(1);
                   <div className="text-xs px-2 py-1 rounded border" style={{ color: uiTheme.textMuted, backgroundColor: uiTheme.panelBgSubtle, borderColor: `${secondaryThemeColor}44`, boxShadow: `0 2px 10px ${secondaryThemeColor}14` }}>
                     {canvasWidth}x{canvasHeight} ({aspectLabel}) @ {config.fps}FPS
                   </div>
+                  <Tooltip
+                    content={t('stylePanel.hint')}
+                    placement="bottom"
+                    width={language === 'zh-CN' ? 84 : 120}
+                    backgroundColor={isDarkMode ? 'rgba(17, 24, 39, 0.78)' : 'rgba(255, 255, 255, 0.78)'}
+                    borderColor={`${secondaryThemeColor}33`}
+                    textColor={uiTheme.text}
+                  >
                   <button
                     onClick={() => {
                       setShowSettings((prev) => {
@@ -8709,25 +8794,14 @@ const [previewScale, setPreviewScale] = useState(1);
                         return next;
                       });
                     }}
-                    className={`flex items-center gap-1.5 px-3 py-1.5 text-sm rounded transition-colors ${showSettings ? '' : (isDarkMode ? 'hover:bg-gray-800 text-gray-400 hover:text-white' : 'hover:bg-gray-100 text-gray-600 hover:text-gray-900')}`}
-                    style={showSettings ? { backgroundColor: `${secondaryThemeColor}18`, color: secondaryThemeColor, border: `1px solid ${secondaryThemeColor}55`, boxShadow: `0 4px 12px ${secondaryThemeColor}22` } : { border: `1px solid ${secondaryThemeColor}22` }}
-                    title={t('menu.settings')}
+                    className={sidebarToggleClass}
+                    aria-label={t('stylePanel.toggle')}
+                    aria-expanded={showSettings}
                   >
-                    <Settings size={14} />
-                    {t('menu.settings')}
+                    {showSettings ? <PanelRightClose size={18} /> : <PanelRightOpen size={18} />}
                   </button>
+                  </Tooltip>
                 </>
-              )}
-              {isMobileWebLayout && (
-                <button
-                  type="button"
-                  onClick={() => void handleSaveProject()}
-                  className="text-xs px-2 py-1 rounded border transition-colors"
-                  style={{ color: secondaryThemeColor, backgroundColor: `${secondaryThemeColor}12`, borderColor: `${secondaryThemeColor}44` }}
-                  title={t('settings.save')}
-                >
-                  {t('settings.save')}
-                </button>
               )}
             </div>
           </div>
@@ -8811,8 +8885,6 @@ const [previewScale, setPreviewScale] = useState(1);
                    onThemeChange={handleThemeModeChangeTracked}
                   settingsPosition={settingsPosition}
                   onPositionChange={handlePositionChangeTracked}
-                  onClose={handleCloseSettingsStable}
-                  onSave={handleSaveProject}
                   showToast={showToast}
                   presets={presets}
                    onPresetsChange={handlePresetsChangeTracked}
@@ -8840,7 +8912,7 @@ const [previewScale, setPreviewScale] = useState(1);
             </div>
           )}
 
-          <div ref={previewAreaRef} className={`flex-1 min-w-0 min-h-0 relative z-10 ${isMobileWebLayout ? 'p-1' : 'p-8'} overflow-hidden ${canvasBg}`}>
+          <div ref={previewAreaRef} className={`flex-1 min-w-0 min-h-0 relative z-10 ${isMobileWebLayout ? 'p-1' : 'p-8'} overflow-hidden`}>
             <div className="relative flex h-full w-full items-center justify-center">
               <button
                 type="button"
@@ -9426,14 +9498,10 @@ const [previewScale, setPreviewScale] = useState(1);
         </div>
 
         {/* RIGHT PANELS */}
-         {settingsPosition === 'right' && showSettings && !shouldHideSidePanels && (
+         {settingsPosition === 'right' && !shouldHideSidePanels && (
            <div className="flex h-full shrink-0 z-20 relative min-h-0">
-            <div 
-              className={`w-1 h-full cursor-col-resize shrink-0 transition-colors ${dividerClass}`}
-              style={{ backgroundColor: uiTheme.border }}
-              onMouseDown={(e) => startResizing(e, 'settings')}
-            />
-            <div style={{ width: settingsWidth }} className="h-full shrink-0 flex flex-col min-h-0 overflow-hidden">
+            {showSettings && <div className={dividerClass} onMouseDown={(e) => startResizing(e, 'settings')} />}
+            <WorkspaceSidebar open={showSettings} side="right" width={settingsWidth} borderColor={uiTheme.border}>
               <SettingsPanel 
                   config={config}
                   onConfigChange={handleSettingsConfigChange}
@@ -9461,8 +9529,6 @@ const [previewScale, setPreviewScale] = useState(1);
                 onThemeChange={handleThemeModeChangeTracked}
                 settingsPosition={settingsPosition}
                 onPositionChange={handlePositionChangeTracked}
-                onClose={handleCloseSettingsStable}
-                onSave={handleSaveProject}
                 showToast={showToast}
                 presets={presets}
                 onPresetsChange={handlePresetsChangeTracked}
@@ -9493,7 +9559,7 @@ const [previewScale, setPreviewScale] = useState(1);
                 copyLocalAssetsCount={resourceActionAvailability.copyLocalAssetsCount}
                 refreshRemoteAssetCacheCount={resourceActionAvailability.refreshRemoteAssetCacheCount}
               />
-            </div>
+            </WorkspaceSidebar>
           </div>
         )}
       </div>
@@ -9587,8 +9653,6 @@ const [previewScale, setPreviewScale] = useState(1);
             onThemeChange={handleThemeModeChangeTracked}
             settingsPosition={settingsPosition}
             onPositionChange={handlePositionChangeTracked}
-            onClose={handleToggleMobileBottomPanelStable}
-            onSave={window.electron ? handleSaveProject : handleSaveConfigStable}
             showToast={showToast}
             presets={presets}
             onPresetsChange={handlePresetsChangeTracked}
@@ -9602,8 +9666,6 @@ const [previewScale, setPreviewScale] = useState(1);
             onSelectImage={handleSelectImage}
                 onOpenPresetInStyleManager={openStyleManagerAtPreset}
             showSubtitleTab
-            compactHeader
-            hideHeader
             panelCollapsed={isMobileBottomPanelCollapsed}
             onTogglePanelCollapsed={handleToggleMobileBottomPanelStable}
             resolveAssetSrc={resolvePath}
@@ -9771,7 +9833,7 @@ const [previewScale, setPreviewScale] = useState(1);
         onClose={handleCloseStyleManager}
       />}
 
-      {toastMessage && <Toast isDarkMode={isDarkMode} message={toastMessage} type={toastType} />}
+      {toastMessage && <Toast isDarkMode={isDarkMode} themeColor={themeColor} message={toastMessage} type={toastType} />}
       {projectResourceCheckModal}
       {unsavedProjectModal}
 
@@ -9896,9 +9958,43 @@ const [previewScale, setPreviewScale] = useState(1);
                   </div>
                 </div>
               </div>
+              <label className="flex items-center gap-2 cursor-pointer text-xs font-medium py-1">
+                <input
+                  type="checkbox"
+                  checked={importProjectSettingsDialog.selection.speakers}
+                  onChange={({ target: { checked } }) => setImportProjectSettingsDialog((prev) => prev ? {
+                    ...prev, selection: { ...prev.selection, speakers: checked },
+                  } : prev)}
+                  className="h-4 w-4 rounded border"
+                  style={{ accentColor: secondaryThemeColor }}
+                />
+                {t('importSettings.speakers')}
+              </label>
+              {importProjectSettingsDialog.templates.length > 0 && (
+                <div className="rounded-xl border p-3 space-y-2 text-xs" style={{ borderColor: uiTheme.border, backgroundColor: uiTheme.panelBg }}>
+                  <div className="font-medium">{t('importSettings.templates')}</div>
+                  {importProjectSettingsDialog.templates.map(({ slide, selected, missingImage }, index) => (
+                    <label key={index} className={`flex items-center gap-2 py-1 ${missingImage ? 'cursor-not-allowed' : 'cursor-pointer'}`}>
+                      <input
+                        type="checkbox"
+                        disabled={missingImage}
+                        checked={selected}
+                        onChange={({ target: { checked } }) => setImportProjectSettingsDialog((prev) => prev ? {
+                          ...prev,
+                          templates: prev.templates.map((item, i) => i === index ? { ...item, selected: checked } : item),
+                        } : prev)}
+                        className="h-4 w-4 shrink-0 rounded border"
+                        style={{ accentColor: secondaryThemeColor }}
+                      />
+                      <span className="break-all">{slide.name || (slide.type === 'text' ? slide.text : slide.image) || slide.id}</span>
+                      {missingImage && <span className="shrink-0" style={{ color: uiTheme.textMuted }}>{t('importSettings.missingImage')}</span>}
+                    </label>
+                  ))}
+                </div>
+              )}
             </div>
 
-            {importProjectSettingsDialog.conflicts.length > 0 ? (
+            {importProjectSettingsDialog.selection.speakers && (importProjectSettingsDialog.conflicts.length > 0 ? (
               <div className="space-y-3">
                 <div className="text-xs font-medium" style={{ color: uiTheme.text }}>{t('importSettings.speakerConflicts')}</div>
                 {importProjectSettingsDialog.conflicts.map((conflict, index) => (
@@ -9960,7 +10056,7 @@ const [previewScale, setPreviewScale] = useState(1);
               </div>
             ) : (
               <div className="text-xs" style={{ color: uiTheme.textMuted }}>{t('importSettings.noSpeakerConflicts')}</div>
-            )}
+            ))}
 
             <div className="flex justify-end gap-2">
               <button
@@ -9974,9 +10070,9 @@ const [previewScale, setPreviewScale] = useState(1);
               <button
                 type="button"
                 onClick={() => applyImportedProjectSettings(importProjectSettingsDialog)}
-                disabled={!areAnyImportGroupOptionsEnabled(importProjectSettingsDialog.selection.layout) && !areAnyImportGroupOptionsEnabled(importProjectSettingsDialog.selection.background)}
-                className="px-3 py-1.5 rounded text-sm text-white"
-                style={{ backgroundColor: secondaryThemeColor, opacity: !areAnyImportGroupOptionsEnabled(importProjectSettingsDialog.selection.layout) && !areAnyImportGroupOptionsEnabled(importProjectSettingsDialog.selection.background) ? 0.5 : 1 }}
+                disabled={!canImportSettings}
+                className="px-3 py-1.5 rounded text-sm text-white disabled:opacity-50 disabled:cursor-not-allowed"
+                style={{ backgroundColor: secondaryThemeColor }}
               >
                 {t('common.import')}
               </button>

@@ -55,7 +55,7 @@ export async function runSettingsPanelTests() {
       f1: { id: 'f1', name: 'Font One', family: 'sans-serif', filePath: 'unused-one.ttf', weight: 'normal', style: 'normal' },
       f2: { id: 'f2', name: 'Font Two', family: 'serif', filePath: 'unused-two.ttf', weight: 'normal', style: 'normal' },
     },
-    activeTab: 'global', onClose: noop, onSave: noop, showToast: noop,
+    activeTab: 'global', showToast: noop,
     onThemeColorChange: noop, onSecondaryThemeColorChange: noop, onAutoSaveProjectChange: noop,
     onUiFontScaleChange: noop, onProjectAssetsCacheEnabledChange: noop, onProxyChange: noop,
     onLanguageChange: noop, onThemeChange: noop, onPresetsChange: noop, onAnnotationPresetsChange: noop,
@@ -100,6 +100,7 @@ export async function runSettingsPanelTests() {
   try {
     patch({});
     await settle();
+    click(document.querySelector<HTMLButtonElement>('nav button:nth-child(2)')!);
     assert(document.body.textContent?.includes('report-one'), 'Initial resource report is shown');
     const copy = [...document.querySelectorAll('button')].find((item) => item.textContent?.includes(t('global.copyRemoteAssetsToProject')))!;
     click(copy);
@@ -155,6 +156,8 @@ export async function runSettingsPanelTests() {
     results.push('字体草稿：切换、返回、外部改名、删除、失焦保存及保留焦点');
 
     patch({ activeTab: 'assets', activeInsertImageId: 'back' });
+    await settle();
+    document.querySelectorAll<HTMLButtonElement>('[data-section] > button[aria-expanded="false"]').forEach(click);
     await settle();
     assert(ids() === 'over-high,over-low,back', 'Layers sort overlay first, descending within each layer; missing layer is background');
     assert(selectedName() === 'back', 'Parent selection opens corresponding tab');
@@ -296,24 +299,20 @@ export async function runSettingsPanelTests() {
         probe.style.color = value;
         return probe.style.color;
       };
-      const tabKeys = ['global', 'project', 'speakers', 'annotation', 'assets'] as const;
-      for (const selected of ['project', 'speakers', 'annotation', 'assets', 'global', 'speakers'] as const) {
+      const tabKeys = ['project', 'speakers', 'annotation', 'assets'] as const;
+      for (const selected of [...tabKeys, 'speakers'] as const) {
         click(button(translate(language, `tab.${selected}`)));
         await settle();
         for (const key of tabKeys) {
           const tab = button(translate(language, `tab.${key}`));
           const active = key === selected;
           assert(tab.style.color === color(active ? theme.text : theme.textSoft), `${language}/${isDarkMode}: ${key} text matches selection`);
-          assert(tab.classList.contains('border-b-2') === active, `${key} underline matches selection`);
-          if (active) assert(tab.style.borderColor === color(props.secondaryThemeColor), 'Selected underline uses theme color');
+          assert(tab.getAttribute('aria-pressed') === String(active), `${key} matches selection`);
           assert(tab.classList.contains('font-medium') && tab.classList.contains('transition-colors'), 'Tab typography and transitions match');
-          if (key === 'speakers' || key === 'annotation') {
-            assert(tab.getAttribute('aria-pressed') === String(active), `${key} aria-pressed matches selection`);
-          }
         }
         const contentKey = {
           project: 'project.layout', speakers: 'speakers.name', annotation: 'annotation.position',
-          assets: 'project.insertImages', global: 'global.language',
+          assets: 'project.insertImages',
         }[selected];
         assert(document.body.textContent?.includes(translate(language, contentKey)), `${selected} content appears`);
         assert(!!document.querySelector(`input[value="Alice"]`) === (selected === 'speakers'), 'Speaker editor only appears on its tab');

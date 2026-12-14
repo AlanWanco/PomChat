@@ -4,8 +4,9 @@ import { NumberInput } from './ui/NumberInput';
 import { parseTimeInput } from '../utils/timeInput';
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { memo, useState, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
-import { Settings, Image as ImageIcon, Users, Save, Moon, Sun, Trash2, Plus, X, Check, ArrowLeftRight, LayoutTemplate, Type, Box, Layout, FolderOpen, Clock3, Pencil, Copy, Eye, EyeOff, SkipForward, User, AudioLines } from 'lucide-react';
+import { createPortal, flushSync } from 'react-dom';
+import { StickyNote, Subtitles, Image as ImageIcon, Users, Moon, Sun, Trash2, Plus, X, Check, ArrowLeftRight, LayoutTemplate, Type, FolderOpen, Clock3, Pencil, Copy, Eye, EyeOff, SkipForward, AudioLines, ChevronRight, Palette, Upload, Wrench } from 'lucide-react';
+import { ColorPicker } from './ui/ColorPicker';
 import { translate, type Language } from '../i18n';
 import { createThemeTokens } from '../theme';
 import { Tooltip } from './ui/Tooltip';
@@ -87,8 +88,6 @@ interface SettingsPanelProps {
   onThemeChange: (isDark: boolean) => void;
   settingsPosition: 'left' | 'right';
   onPositionChange?: (pos: 'left' | 'right') => void;
-  onClose: () => void;
-  onSave: () => void;
   showToast: (msg: string, type?: ToastType) => void;
   presets: Record<string, any>;
   onPresetsChange: (presets: Record<string, any>) => void;
@@ -104,10 +103,6 @@ interface SettingsPanelProps {
   globalOnly?: boolean;
   showSubtitleTab?: boolean;
   subtitleContent?: ReactNode;
-  compactHeader?: boolean;
-  hideHeaderTitle?: boolean;
-  hideHeaderSave?: boolean;
-  hideHeader?: boolean;
   panelCollapsed?: boolean;
   onTogglePanelCollapsed?: () => void;
   onSeek?: (time: number) => void;
@@ -138,12 +133,10 @@ export const SettingsPanel = memo(function SettingsPanel({
   config, onConfigChange, onConfigPreviewChange, onHistoryInteractionStart, onHistoryInteractionEnd, onConfigAndPresetsChange,
   isDarkMode, language, themeColor, secondaryThemeColor, autoSaveProject, uiFontScale, proxy, onThemeColorChange, onSecondaryThemeColorChange, onAutoSaveProjectChange, onUiFontScaleChange, onProxyChange, onLanguageChange, onThemeChange, 
   onProjectAssetsCacheEnabledChange,
-  onClose, onSave, showToast, presets, onPresetsChange, activeTab, setActiveTab,
+  showToast, presets, onPresetsChange, activeTab, setActiveTab,
   annotationPresets, onAnnotationPresetsChange,
   fontPresets, onFontPresetsChange,
   onSelectImage, onRequestRemoveSpeaker, onOpenPresetInStyleManager, globalOnly = false, showSubtitleTab = false, subtitleContent = null,
-  compactHeader = false, hideHeaderTitle = false, hideHeaderSave = false,
-  hideHeader = false,
   panelCollapsed = false, onTogglePanelCollapsed,
   onSeek,
   currentTime = 0,
@@ -272,6 +265,25 @@ export const SettingsPanel = memo(function SettingsPanel({
   const [activeBackgroundSlideTab, setActiveBackgroundSlideTab] = useState<string | null>(activeInsertImageId || null);
   const [hoveredLayerPreview, setHoveredLayerPreview] = useState<{ type: 'image' | 'text'; image?: string; text?: string; textColor?: string; fontFamily?: string; fontSize?: number; fontWeight?: string; x: number; y: number } | null>(null);
   const [draggingBackgroundSlideId, setDraggingBackgroundSlideId] = useState<string | null>(null);
+  const [globalPage, setGlobalPage] = useState('appearance');
+  const [expandedSections, setExpandedSections] = useState(() => {
+    try {
+      const saved: unknown = JSON.parse(localStorage.getItem('pomchat.settingsExpanded') ?? '[]');
+      return new Set<string>(Array.isArray(saved) ? saved.filter(id => typeof id === 'string') : []);
+    } catch {
+      return new Set<string>();
+    }
+  });
+  const setSectionOpen = (id: string, open: boolean) => {
+    if (expandedSections.has(id) === open) return;
+    const next = new Set(expandedSections);
+    if (open) next.add(id);
+    else next.delete(id);
+    setExpandedSections(next);
+    try {
+      localStorage.setItem('pomchat.settingsExpanded', JSON.stringify([...next]));
+    } catch { /* Storage may be disabled in the web preview. */ }
+  };
   const [measuredSettingsSection, setMeasuredSettingsSection] = useState<string>('');
   const [hoveredSettingsSection, setHoveredSettingsSection] = useState<string>('');
   const [lastResourceActionReport, setLastResourceActionReport] = useState(projectResourceActionReport);
@@ -305,31 +317,46 @@ export const SettingsPanel = memo(function SettingsPanel({
     ? config.background.slides as BackgroundSlideItem[]
     : EMPTY_BACKGROUND_SLIDES;
   const projectJumpSections = [
-    { id: 'project-layout', label: t('project.layout') },
-    { id: 'project-avatar', label: t('project.avatarSettings') },
+    { id: 'project-layout', label: t('project.layoutScale') },
+    { id: 'project-avatar', label: t('project.messageDisplay') },
     { id: 'project-timestamp', label: t('project.timestampStyle') },
     { id: 'project-animation', label: t('project.animationStyle') },
     { id: 'project-background', label: t('project.background') },
   ];
   const speakerJumpSections = [
-    { id: 'speaker-basic', label: t('speakers.title') },
-    { id: 'speaker-pose', label: '气泡位置' },
+    { id: 'speaker-basic', label: t('settings.basic') },
     { id: 'speaker-typography', label: t('speakers.typography') },
     { id: 'speaker-name', label: t('speakers.name') },
     { id: 'speaker-colors', label: t('speakers.colors') },
     { id: 'speaker-border', label: t('speakers.border') },
     { id: 'speaker-layout', label: t('speakers.layout') },
   ];
+  const annotationJumpSections = [
+    { id: 'annotation-position', label: t('style.position') },
+    { id: 'annotation-typography', label: t('speakers.typography') },
+    { id: 'annotation-animation', label: t('project.animationStyle') },
+    { id: 'annotation-bubble', label: t('style.bubbleStyle') },
+  ];
+  const assetJumpSections: { id: string; label: string }[] = [];
+  if (activeTab === 'assets' && (activeBackgroundSlideTab ? backgroundSlides.some(slide => slide.id === activeBackgroundSlideTab) : backgroundSlides.length)) {
+    assetJumpSections.push(
+      { id: 'asset-content', label: t('settings.assetTime') },
+      { id: 'asset-position', label: t('settings.assetPosition') },
+      { id: 'asset-style', label: t('settings.assetStyle') },
+      { id: 'asset-animation', label: t('project.animationStyle') },
+    );
+  }
   const visibleSettingsSections = activeTab === 'project'
     ? projectJumpSections
     : activeTab === 'speakers' && speakerSubTab === 'speakers' && currentSpeakerTab
       ? speakerJumpSections
-      : [];
+      : activeTab === 'speakers' && speakerSubTab === 'annotation' && config.speakers?.ANNOTATION
+        ? annotationJumpSections
+        : activeTab === 'assets' ? assetJumpSections : [];
   const visibleSettingsSectionIds = visibleSettingsSections.map((section) => section.id).join('|');
   const activeSettingsSection = visibleSettingsSections.some((section) => section.id === measuredSettingsSection)
     ? measuredSettingsSection
     : '';
-  const floatingNavTop = hideHeader ? 64 : compactHeader ? 108 : 120;
 
   // A new completed report replaces the local pending message. A null report
   // retains the last displayed result, as before; ordinary renders never reset it.
@@ -363,13 +390,33 @@ export const SettingsPanel = memo(function SettingsPanel({
     </span>
   );
 
-  const registerSettingsSection = (id: string) => (node: HTMLDivElement | null) => {
-    settingsSectionRefs.current[id] = node;
+  const renderSection = (id: string, children: ReactNode, locked = false) => {
+    const open = expandedSections.has(id);
+    return (
+      <div key={id} ref={node => { settingsSectionRefs.current[id] = node; }} data-section={id}
+        className="min-w-0 rounded-xl border" style={{ backgroundColor: uiTheme.cardBg, borderColor: uiTheme.border, scrollMarginTop: id.startsWith('speaker-') ? '7rem' : '1rem' }}>
+        <button type="button" aria-expanded={open} onClick={() => setSectionOpen(id, !open)}
+          className="flex w-full items-center gap-2 text-left setting-heading hover:opacity-80" style={{ color: uiTheme.text, padding: '0.625rem 0.75rem' }}>
+          <ChevronRight size={16} className={`shrink-0 motion-safe:transition-transform ${open ? 'rotate-90' : ''}`} color={open ? secondaryThemeColor : uiTheme.textMuted} />
+          {visibleSettingsSections.find(section => section.id === id)?.label}
+        </button>
+        <div className="settings-disclosure" inert={!open || locked}>
+          <div className="min-h-0 overflow-hidden">
+            <div className="mx-3 border-t py-3" style={{ borderColor: uiTheme.border, opacity: locked ? 0.5 : 1 }}>
+              {children}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
   };
 
   const scrollToSettingsSection = (id: string) => {
     const target = settingsSectionRefs.current[id];
     if (!target) return;
+    // Scroll against the expanded height, including sections near the bottom.
+    flushSync(() => setSectionOpen(id, true));
+    target.querySelector('.settings-disclosure')?.getAnimations().forEach(animation => animation.finish());
     setMeasuredSettingsSection(id);
     target.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
@@ -465,14 +512,8 @@ export const SettingsPanel = memo(function SettingsPanel({
   }, [activeInsertImageId, activeTab, focusInsertImageSettingsKey]);
 
   useEffect(() => {
-    if (globalOnly && activeTab !== 'global') {
-      setActiveTab('global');
-    }
-  }, [globalOnly, activeTab, setActiveTab]);
-
-  useEffect(() => {
     if (!showSubtitleTab && activeTab === 'subtitle') {
-      setActiveTab('global');
+      setActiveTab('project');
     }
   }, [showSubtitleTab, activeTab, setActiveTab]);
 
@@ -996,9 +1037,28 @@ export const SettingsPanel = memo(function SettingsPanel({
   };
 
   const bgClass = 'text-gray-700';
-  const headerClass = '';
   const inputClass = 'text-sm focus:outline-none';
   const themedRangeStyle = { accentColor: themeColor } as React.CSSProperties;
+  const renderLayoutSlider = (
+    key: 'paddingTop' | 'topFadeHeight' | 'paddingBottom' | 'bubbleLineHeight' | 'paddingLeft' | 'paddingRight',
+    label: string, value: number, limit: number,
+  ) => {
+    const isLineHeight = key === 'bubbleLineHeight';
+    return (
+      <div>
+        <div className="flex justify-between items-center gap-1">
+          <span className="setting-label">{label}</span>
+          <span className="text-xs font-mono px-1.5 py-0.5 rounded" style={{ color: uiTheme.text, backgroundColor: `${themeColor}18` }}>
+            {isLineHeight ? value.toFixed(2) : value}
+          </span>
+        </div>
+        <input type="range" aria-label={label} className="w-full" style={themedRangeStyle}
+          min={isLineHeight ? 0.8 : key === 'topFadeHeight' ? 20 : 0} max={isLineHeight ? limit : Math.max(limit, value)}
+          step={isLineHeight ? 0.05 : 1} value={value}
+          onChange={e => previewChatLayout(key, e.currentTarget.valueAsNumber)} />
+      </div>
+    );
+  };
   const inputSurfaceStyle = { backgroundColor: uiTheme.inputBg, borderColor: uiTheme.border, color: uiTheme.text } as React.CSSProperties;
   const matchesAcceptedExtension = (path: string, extensions: string[]) => {
     const normalizedPath = path.trim().replace(/^['"]|['"]$/g, '');
@@ -1085,38 +1145,25 @@ export const SettingsPanel = memo(function SettingsPanel({
     ['#f8c9c4', t('themeColor.pinkGold')]
   ] as const;
 
-  const toColorPickerValue = (value: string) => {
-    const trimmed = value.trim();
-    if (/^#([0-9A-Fa-f]{8})$/.test(trimmed)) {
-      return trimmed.slice(0, 7).toUpperCase();
-    }
-    if (/^#([0-9A-Fa-f]{6})$/.test(trimmed)) {
-      return trimmed.toUpperCase();
-    }
-    if (/^#([0-9A-Fa-f]{3})$/.test(trimmed)) {
-      const hex = trimmed.slice(1).toUpperCase();
-      return `#${hex[0]}${hex[0]}${hex[1]}${hex[1]}${hex[2]}${hex[2]}`;
-    }
-    return '#FFFFFF';
-  };
 
   /** Shared on/off control: the same look as the follow-global-padding toggle. */
   const renderToggleButton = (
     label: string,
     value: boolean,
     onToggle: (next: boolean) => void,
-    testId: string,
+    testId?: string,
     options?: { disabled?: boolean },
   ) => (
-    <div className="space-y-1 min-w-0">
-      <span className="text-xs opacity-70 block truncate" title={label}>{label}</span>
+    <div className="col-span-full flex min-w-0 items-center justify-between gap-3">
+      <span className="min-w-0 setting-label break-words" title={label}>{label}</span>
       <button
         type="button"
         disabled={options?.disabled}
+        aria-label={label}
         aria-pressed={value}
         data-testid={testId}
         onClick={() => onToggle(!value)}
-        className="w-full flex items-center justify-center rounded-md border px-2 py-1.5 text-xs transition-colors disabled:opacity-50"
+        className="w-24 shrink-0 rounded-md border transition-colors"
         style={{
           backgroundColor: value ? `${secondaryThemeColor}14` : uiTheme.panelBgSubtle,
           borderColor: value ? `${secondaryThemeColor}55` : uiTheme.border,
@@ -1129,20 +1176,8 @@ export const SettingsPanel = memo(function SettingsPanel({
   );
 
   const renderColorInput = (value: string, onChange: (value: string) => void) => (
-    <div className="flex items-center gap-2 rounded px-2 py-1.5" style={{ backgroundColor: uiTheme.panelBgSubtle }}>
-      <input
-        type="color"
-        value={toColorPickerValue(value)}
-        onChange={(e) => {
-          const nextHex = e.target.value.toUpperCase();
-          if (/^#([0-9A-Fa-f]{8})$/.test(value)) {
-            onChange(`${nextHex}${value.slice(7).toUpperCase()}`);
-            return;
-          }
-          onChange(nextHex);
-        }}
-        className="w-8 h-8 rounded cursor-pointer border-0 p-0 bg-transparent shrink-0 [&::-webkit-color-swatch-wrapper]:p-0 [&::-webkit-color-swatch]:border-none [&::-webkit-color-swatch]:rounded-md shadow-sm"
-      />
+    <div className="flex min-w-0 items-center gap-2">
+      <ColorPicker theme={uiTheme} language={language} value={value} onChange={onChange} />
       <input
         type="text"
         value={value.toUpperCase()}
@@ -1155,6 +1190,7 @@ export const SettingsPanel = memo(function SettingsPanel({
         }}
         placeholder="#RRGGBB / #RRGGBBAA"
         className={`w-full rounded border px-2 py-1 text-[0.6875rem] font-mono focus:outline-none ${inputClass}`}
+        style={inputSurfaceStyle}
       />
     </div>
   );
@@ -1223,70 +1259,50 @@ export const SettingsPanel = memo(function SettingsPanel({
       style={options?.style || inputSurfaceStyle} />;
   };
 
-  return (
-    <div onPointerDownCapture={onHistoryInteractionStart} onPointerUpCapture={onHistoryInteractionEnd} onPointerCancelCapture={onHistoryInteractionEnd} onBlurCapture={onHistoryInteractionEnd} className={`relative h-full flex flex-col overflow-hidden ${bgClass} [&_.text-xs]:text-sm`} style={{ backgroundColor: uiTheme.panelBg, color: uiTheme.textMuted, borderColor: uiTheme.border }}>
-      {!hideHeader && (
-      <div className={`${compactHeader ? 'p-2.5' : 'p-4'} border-b flex items-center justify-between shrink-0 ${headerClass}`} style={{ backgroundColor: uiTheme.panelBgElevated, borderColor: uiTheme.border, color: uiTheme.text }}>
-        <h2 className={`${hideHeaderTitle ? 'opacity-0 pointer-events-none select-none' : ''} font-bold flex items-center gap-2 text-sm`}>
-          <Settings size={16} /> {t('settings.title')}
-        </h2>
-        <div className="flex items-center gap-2">
-          {!hideHeaderSave && (
-            <button onClick={onSave} className="flex items-center gap-1.5 px-3 py-1.5 rounded-md transition-colors text-sm font-medium" style={{ color: '#fff', backgroundColor: secondaryThemeColor, boxShadow: '0 4px 10px rgba(0,0,0,0.12)' }} title={t('settings.save')}>
-            <Save size={15} />
-            {t('settings.save')}
-            </button>
-          )}
-          <button aria-label={t('common.close')} onClick={onClose} className="p-1.5 rounded-md transition-colors" style={{ color: uiTheme.textMuted }} title={t('settings.close')}>
-            <X size={16} />
-          </button>
-        </div>
-      </div>
-      )}
+  const changeTheme = (event: React.MouseEvent<HTMLButtonElement>, dark: boolean) => {
+    if (dark === isDarkMode) return;
+    if (!document.startViewTransition || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      onThemeChange(dark);
+      return;
+    }
+    const bounds = event.currentTarget.getBoundingClientRect();
+    const x = event.detail ? event.clientX : bounds.left + bounds.width / 2;
+    const y = event.detail ? event.clientY : bounds.top + bounds.height / 2;
+    const radius = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+    document.documentElement.style.setProperty('--theme-origin', x + 'px ' + y + 'px');
+    document.documentElement.style.setProperty('--theme-radius', radius + 'px');
+    document.startViewTransition(() => flushSync(() => onThemeChange(dark)));
+  };
 
-       <div className="flex border-b shrink-0" style={{ backgroundColor: uiTheme.panelBgSubtle, borderColor: uiTheme.border }}>
-         <button
-           className={`flex-1 py-2 font-medium transition-colors text-sm ${activeTab === 'global' ? 'border-b-2' : ''}`}
-           style={activeTab === 'global' ? { borderColor: secondaryThemeColor, color: uiTheme.text } : { color: uiTheme.textSoft }}
-           onClick={() => setActiveTab('global')}
-         >
-           {t('tab.global')}
-         </button>
-         {!globalOnly && (
-           <>
-         {showSubtitleTab && (
-           <button
-             className={`flex-1 py-2 font-medium transition-colors text-sm ${activeTab === 'subtitle' ? 'border-b-2' : ''}`}
-             style={activeTab === 'subtitle' ? { borderColor: secondaryThemeColor, color: uiTheme.text } : { color: uiTheme.textSoft }}
-             onClick={() => setActiveTab('subtitle')}
-           >
-             {t('tab.subtitle')}
-           </button>
-         )}
-          <button
-            className={`flex-1 py-2 font-medium transition-colors text-sm ${activeTab === 'project' ? 'border-b-2' : ''}`}
-            style={activeTab === 'project' ? { borderColor: secondaryThemeColor, color: uiTheme.text } : { color: uiTheme.textSoft }}
-            onClick={() => setActiveTab('project')}
-         >
-           {t('tab.project')}
-         </button>
-         {(['speakers', 'annotation'] as const).map(tab => {
-           const isSelected = activeTab === 'speakers' && speakerSubTab === tab;
-           return <button key={tab} type="button"
-             aria-pressed={isSelected}
-             className={`flex-1 py-2 font-medium transition-colors text-sm ${isSelected ? 'border-b-2' : ''}`}
-             style={isSelected ? { borderColor: secondaryThemeColor, color: uiTheme.text } : { color: uiTheme.textSoft }}
-             onClick={() => { setActiveTab('speakers'); setSpeakerSubTab(tab); }}>{t(`tab.${tab}`)}</button>;
-         })}
-           <button 
-            className={`flex-1 py-2 font-medium transition-colors text-sm ${activeTab === 'assets' ? 'border-b-2' : ''}`}
-            style={activeTab === 'assets' ? { borderColor: secondaryThemeColor, color: uiTheme.text } : { color: uiTheme.textSoft }}
-            onClick={() => setActiveTab('assets')}
-           >
-             {t('tab.assets')}
-           </button>
-            </>
-          )}
+  const tabs = [['subtitle', Subtitles], ['project', LayoutTemplate], ['speakers', Users], ['annotation', StickyNote], ['assets', ImageIcon]] as const;
+  const visibleTabs = showSubtitleTab ? tabs : tabs.slice(1);
+  const selectedTab = activeTab === 'speakers' ? speakerSubTab : activeTab;
+  const tabIndex = visibleTabs.findIndex(([tab]) => tab === selectedTab);
+  const annotationPreset = config.speakers?.ANNOTATION;
+
+  return (
+    <div onPointerDownCapture={onHistoryInteractionStart} onPointerUpCapture={onHistoryInteractionEnd} onPointerCancelCapture={onHistoryInteractionEnd} onBlurCapture={onHistoryInteractionEnd} className={`relative h-full flex flex-col overflow-hidden ${bgClass} [&_.text-xs]:text-sm`} style={{ backgroundColor: globalOnly ? 'transparent' : uiTheme.panelBg, color: uiTheme.textMuted, borderColor: uiTheme.border }}>
+      {!globalOnly && (
+        <div className="h-12 flex border-b shrink-0" style={{ backgroundColor: uiTheme.panelBgSubtle, borderColor: uiTheme.border }}>
+          <div className="relative flex min-w-0 flex-1">
+          {tabIndex >= 0 && <span aria-hidden="true" className="absolute bottom-0 left-0 h-0.5 motion-safe:transition-transform motion-safe:duration-200" style={{ width: 100 / visibleTabs.length + '%', transform: 'translateX(' + tabIndex * 100 + '%)', backgroundColor: secondaryThemeColor }} />}
+          {visibleTabs.map(([tab, Icon]) => {
+            const speakerTab = tab === 'speakers' || tab === 'annotation';
+            const selected = selectedTab === tab;
+            return (
+              <button key={tab} type="button" aria-pressed={selected}
+                title={t(`tab.${tab}`)}
+                className="flex min-w-0 items-center justify-center gap-1 flex-1 py-2 font-medium transition-colors text-sm"
+                style={{ color: selected ? uiTheme.text : uiTheme.textSoft }}
+                onClick={() => {
+                  setActiveTab(speakerTab ? 'speakers' : tab);
+                  if (speakerTab) setSpeakerSubTab(tab);
+                }}>
+                <Icon size={15} className="shrink-0" /><span className="truncate">{t(`tab.${tab}`)}</span>
+              </button>
+            );
+          })}
+          </div>
           {onTogglePanelCollapsed && (
             <Tooltip
               content={panelCollapsed ? t('subtitle.expand') : t('subtitle.collapseTip')}
@@ -1307,9 +1323,10 @@ export const SettingsPanel = memo(function SettingsPanel({
             </Tooltip>
           )}
          </div>
+      )}
 
       {!panelCollapsed && visibleSettingsSections.length > 0 && (
-        <div className="pointer-events-none absolute -left-[2px] z-30" style={{ top: `${floatingNavTop}px` }}>
+        <div className="pointer-events-none absolute top-[64px] -left-[2px] z-30">
           <div className="group pointer-events-auto flex items-start">
             <div
               className="flex min-h-8 w-5 shrink-0 flex-col items-center justify-center gap-1 transition-transform duration-[700ms] ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.2]"
@@ -1359,16 +1376,292 @@ export const SettingsPanel = memo(function SettingsPanel({
         </div>
       )}
 
+      {activeTab === 'global' && (
+        <nav aria-label={t('globalSettings.title')} className="flex shrink-0 gap-1 border-b p-2 sm:absolute sm:inset-y-0 sm:left-0 sm:w-48 sm:flex-col sm:border-b-0 sm:border-r sm:p-3" style={{ borderColor: uiTheme.border }}>
+          {[
+            { id: 'appearance', label: t('globalSettings.appearance'), icon: Palette },
+            { id: 'project', label: t('tab.project'), icon: FolderOpen },
+            { id: 'biliup', label: t('globalSettings.biliup'), icon: Upload },
+          ].map(({ id, label, icon: Icon }) => (
+            <button type="button" key={id} aria-pressed={globalPage === id}
+              onClick={() => { setGlobalPage(id); scrollContainerRef.current?.scrollTo({ top: 0 }); }}
+              className="flex flex-1 items-center justify-center gap-2 rounded-lg px-2 py-2.5 text-sm font-medium hover:opacity-80 sm:flex-none sm:justify-start sm:px-3"
+              style={globalPage === id ? { backgroundColor: `${secondaryThemeColor}18`, color: secondaryThemeColor } : { color: uiTheme.text }}>
+              <Icon size={16} className="hidden sm:block" />{label}
+            </button>
+          ))}
+        </nav>
+      )}
+      {!panelCollapsed && activeTab === 'assets' && (
+        <div ref={backgroundSectionHeaderRef} className="settings-fields mx-4 mt-3 flex max-h-[45%] shrink-0 flex-col gap-2 overflow-y-auto rounded-xl border p-3 custom-scrollbar" style={{ backgroundColor: uiTheme.cardBg, borderColor: uiTheme.border }}>
+          <h4 className="setting-heading" style={{ color: uiTheme.text }}>{t('project.insertImages')}</h4>
+          <div className="grid shrink-0 grid-cols-3 gap-2">
+             <button type="button" onClick={() => addBackgroundSlide('image')} data-testid="add-image-asset" title={t('project.addImageAsset')} className="flex min-w-0 items-center justify-center gap-1.5 overflow-hidden whitespace-nowrap px-2 py-2 rounded-lg border text-xs font-medium transition-all duration-300" style={{ borderColor: uiTheme.border, backgroundColor: uiTheme.panelBgSubtle, color: secondaryThemeColor, boxShadow: `0 0 12px ${themeColor}44` }} onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = `${secondaryThemeColor}14`; e.currentTarget.style.boxShadow = `0 0 20px ${themeColor}66, 0 0 40px ${themeColor}22`; }} onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = uiTheme.panelBgSubtle; e.currentTarget.style.boxShadow = `0 0 12px ${themeColor}44`; }}>
+              <ImageIcon size={16} className="shrink-0" /> <span className="truncate">{t('project.addImageAsset')}</span>
+            </button>
+            <button type="button" onClick={() => addBackgroundSlide('text')} data-testid="add-text-asset" title={t('project.addTextAsset')} className="flex min-w-0 items-center justify-center gap-1.5 overflow-hidden whitespace-nowrap px-2 py-2 rounded-lg border text-xs font-medium transition-all duration-300" style={{ borderColor: uiTheme.border, backgroundColor: uiTheme.panelBgSubtle, color: themeColor, boxShadow: `0 0 12px ${secondaryThemeColor}44` }} onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = `${themeColor}14`; e.currentTarget.style.boxShadow = `0 0 20px ${secondaryThemeColor}66, 0 0 40px ${secondaryThemeColor}22`; }} onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = uiTheme.panelBgSubtle; e.currentTarget.style.boxShadow = `0 0 12px ${secondaryThemeColor}44`; }}>
+              <Type size={16} className="shrink-0" /> <span className="truncate">{t('project.addTextAsset')}</span>
+            </button>
+            <button type="button" onClick={() => addBackgroundSlide('audio-viz')} data-testid="add-audio-viz" title={t('project.addAudioVizAsset')} className="flex min-w-0 items-center justify-center gap-1.5 overflow-hidden whitespace-nowrap px-2 py-2 rounded-lg border text-xs font-medium transition-all duration-300" style={{ borderColor: uiTheme.border, backgroundColor: uiTheme.panelBgSubtle, color: secondaryThemeColor, boxShadow: `0 0 12px ${themeColor}44` }} onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = `${secondaryThemeColor}14`; e.currentTarget.style.boxShadow = `0 0 20px ${themeColor}66, 0 0 40px ${themeColor}22`; }} onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = uiTheme.panelBgSubtle; e.currentTarget.style.boxShadow = `0 0 12px ${themeColor}44`; }}>
+              <AudioLines size={16} className="shrink-0" /> <span className="truncate">{t('project.addAudioVizAsset')}</span>
+            </button>
+          </div>
+
+          {backgroundSlides.length > 0 ? (
+            <>
+              <div ref={backgroundSlideTabsRef} className="flex flex-col gap-1 min-h-10 max-h-[260px] overflow-y-auto custom-scrollbar">                      {tabOrderedSlides.map((slide: any, index: number) => {
+                  const fallbackLabel = slide.type === 'text'
+                    ? `${t('project.assetTypeText')}${index + 1}`
+                    : slide.type === 'audio-viz'
+                    ? `${t('project.assetTypeAudioViz')}${index + 1}`
+                    : `${t('project.assetTypeImage')}${index + 1}`;
+                  const label = (slide.name || '').trim() || fallbackLabel;
+                  const isActive = (currentBackgroundSlide?.id || activeBackgroundSlideTab) === slide.id;
+                  const previewSrc = slide.type === 'image' && slide.image ? (resolveAssetSrc ? resolveAssetSrc(slide.image) : slide.image) : null;
+                  return (
+                    <div
+                      key={slide.id}
+                      data-slide-tab-id={slide.id}
+                      draggable
+                      onMouseLeave={() => setHoveredLayerPreview(null)}
+                      onDragStart={(event) => {
+                        event.dataTransfer.effectAllowed = 'move';
+                        event.dataTransfer.setData('application/x-pomchat-insert-image-tab', slide.id);
+                        setDragTabOrderIds(tabOrderIds);
+                        setDraggingBackgroundSlideId(slide.id);
+                      }}
+                      onDragOver={(event) => event.preventDefault()}
+                      onDrop={() => {
+                        if (draggingBackgroundSlideId) {
+                          reorderBackgroundSlideTabs(draggingBackgroundSlideId, slide.id);
+                          setDraggingBackgroundSlideId(null);
+                        }
+                      }}
+                      onDragEnd={() => setDraggingBackgroundSlideId(null)}
+                      onClick={() => {
+                        setActiveBackgroundSlideTab(slide.id);
+                        onActiveInsertImageChange?.(slide.id);
+                      }}
+                      onDoubleClick={() => {
+                        setActiveBackgroundSlideTab(slide.id);
+                        onActiveInsertImageChange?.(slide.id);
+                        if (typeof slide.start === 'number' && onSeek) {
+                          onSeek(slide.start);
+                        }
+                      }}
+                      className="flex items-center gap-2 px-2 py-2 rounded-lg text-xs transition-colors border cursor-pointer"
+                      style={isActive ? { backgroundColor: `${themeColor}14`, borderColor: themeColor } : { backgroundColor: uiTheme.panelBg, borderColor: uiTheme.border }}
+                    >
+                      <span className="shrink-0 w-6 text-center text-[0.625rem] font-mono font-bold" style={{ color: slide.layer === 'overlay' ? secondaryThemeColor : themeColor }}>
+                        {((slide.layer === 'overlay' ? (slide.overlayOrder ?? 0) : (slide.backgroundOrder ?? 0)) + 1)}
+                      </span>
+                      <div className="shrink-0 w-8 h-8 rounded border flex items-center justify-center overflow-hidden" style={{ borderColor: uiTheme.border, backgroundColor: uiTheme.panelBgSubtle }}>
+                        {slide.type === 'image' && previewSrc ? (
+                          <img src={previewSrc} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" onError={(e) => { e.currentTarget.style.display = 'none'; }} />
+                        ) : slide.type === 'audio-viz' ? (
+                          <AudioLines size={14} style={{ color: slide.audioVizColorMode === 'gradient' ? secondaryThemeColor : (slide.audioVizColor || secondaryThemeColor) }} />
+                        ) : slide.type === 'text' ? (
+                          <div className="px-1 text-[0.5rem] leading-tight text-center line-clamp-2" style={{ color: slide.textColor || uiTheme.textMuted }}>
+                            {(slide.text || '').slice(0, 6)}
+                          </div>
+                        ) : (
+                          <ImageIcon size={12} style={{ color: uiTheme.textMuted }} />
+                        )}
+                      </div>
+                      <span className="shrink-0 inline-flex items-center justify-center text-[0.625rem] cursor-pointer" style={{ color: slide.type === 'text' ? secondaryThemeColor : themeColor }} onMouseEnter={(e) => setHoveredLayerPreview(slide.type === 'image' && slide.image ? { type: 'image', x: e.clientX, y: e.clientY, image: previewSrc ?? undefined } : slide.type === 'text' ? { type: 'text', x: e.clientX, y: e.clientY, text: slide.text, textColor: slide.textColor, fontFamily: slide.fontFamily, fontSize: slide.fontSize, fontWeight: slide.fontWeight } : null)}>
+                        {slide.type === 'text' ? <Type size={10} /> : <ImageIcon size={10} />}
+                      </span>
+                      <span className="flex-1 truncate" style={{ color: isActive ? uiTheme.text : uiTheme.textMuted }}>{label}</span>
+                      <button type="button" onClick={(e) => { e.stopPropagation(); updateBackgroundSlide(slide.id, (s) => ({ ...s, visible: s.visible === false })); }} className="shrink-0 p-1 rounded hover:opacity-80" style={{ color: slide.visible === false ? uiTheme.textMuted : secondaryThemeColor }} title={slide.visible === false ? t('project.showAsset') : t('project.hideAsset')}>{slide.visible === false ? <EyeOff size={12} /> : <Eye size={12} />}</button>
+                      <button type="button" onClick={(e) => { e.stopPropagation(); duplicateBackgroundSlide(slide.id); }} className="shrink-0 p-1 rounded hover:opacity-80" style={{ color: secondaryThemeColor }} title={t('project.duplicateAsset')}><Copy size={12} /></button>
+                      <button type="button" onClick={(e) => { e.stopPropagation(); removeBackgroundSlide(slide.id); }} className="shrink-0 p-1 rounded hover:opacity-80" style={{ color: '#ef4444' }}><Trash2 size={12} /></button>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {hoveredLayerPreview && typeof document !== 'undefined' ? createPortal(
+                <div className="fixed z-[9999] rounded-lg border shadow-xl pointer-events-none animate-[slideRight_200ms_ease-out]" style={{ left: Math.min(hoveredLayerPreview.x + 12, window.innerWidth - 260), top: Math.min(hoveredLayerPreview.y - 20, window.innerHeight - 200), borderColor: uiTheme.border, backgroundColor: uiTheme.panelBgElevated, boxShadow: `0 8px 28px ${secondaryThemeColor}22, 0 0 0 1px ${secondaryThemeColor}18`, animation: 'slideRight 200ms ease-out' }}>
+                  {hoveredLayerPreview.type === 'image' && hoveredLayerPreview.image ? (
+                    <img src={resolveAssetSrc ? resolveAssetSrc(hoveredLayerPreview.image) : hoveredLayerPreview.image} alt="" className="max-w-[240px] max-h-[160px] object-contain rounded" referrerPolicy="no-referrer" />
+                  ) : hoveredLayerPreview.type === 'text' ? (
+                    <div className="p-3 text-sm leading-relaxed whitespace-pre-wrap max-w-[240px] max-h-[160px] overflow-y-auto" style={{ color: hoveredLayerPreview.textColor || uiTheme.text, fontFamily: hoveredLayerPreview.fontFamily || 'system-ui', fontSize: `${Math.min(18, (hoveredLayerPreview.fontSize ?? 96) / 6)}px`, fontWeight: hoveredLayerPreview.fontWeight || '700' }}>{hoveredLayerPreview.text}</div>
+                  ) : null}
+                </div>,
+                document.body
+              ) : null}
+            </>
+          ) : (
+            <div className="text-xs opacity-60">{t('project.insertImagesEmpty')}</div>
+          )}
+        </div>
+      )}
+      {!panelCollapsed && activeTab === 'speakers' && speakerSubTab === 'annotation' && annotationPreset && (
+        <div className="settings-fields mx-4 mt-3 max-h-[45%] shrink-0 space-y-2 overflow-y-auto rounded-xl border p-3 custom-scrollbar" style={{ backgroundColor: uiTheme.cardBg, borderColor: uiTheme.border }}>
+          <h4 className="setting-heading" style={{ color: uiTheme.text }}>{t('annotation.title')}</h4>
+          <div className="flex justify-between items-center pt-1 gap-2">
+            <div className="flex-1 flex items-center gap-1">
+              <select
+                value={annotationPreset.preset || ""}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (val) warnRelativePresetAvatar(normalizePresetPayload(annotationPresets[val]));
+                  updateSpeaker('ANNOTATION', (currentSpeaker) => {
+                    const nextSpeaker = { ...currentSpeaker, style: { ...(currentSpeaker.style || {}) } };
+                    if (val) {
+                      const presetData = normalizePresetPayload(annotationPresets[val]);
+                      if (presetData?.style) {
+                        nextSpeaker.style = { ...nextSpeaker.style, ...presetData.style };
+                      }
+                      if (presetData?.side) {
+                        nextSpeaker.side = presetData.side;
+                      }
+                    }
+                    nextSpeaker.preset = val;
+                    return nextSpeaker;
+                  }, { preservePreset: true });
+                }}
+                className={`flex-1 border rounded px-1 py-1 text-xs focus:outline-none w-full ${inputClass}`}
+                style={inputSurfaceStyle}
+              >
+                <option value="">{annotationPreset.preset ? t('speakers.custom') : t('speakers.applyPreset')}</option>
+                {Object.keys(annotationPresets).map((p) => (
+                  <option key={p} value={p}>{p}</option>
+                ))}
+              </select>
+              {annotationPreset.preset && annotationPresets[annotationPreset.preset] && (
+                <button
+                  onClick={() => {
+                    if (window.confirm(t('speakers.deletePresetConfirm', { name: annotationPreset.preset }))) {
+                      handleRemovePreset(annotationPreset.preset, 'annotation');
+                    }
+                  }}
+                  className="p-1 rounded text-red-500 hover:bg-red-500/10 transition-colors shrink-0"
+                  title={t('speakers.deletePreset')}
+                >
+                  <Trash2 size={14} />
+                </button>
+              )}
+            </div>
+          </div>
+          <div className="mt-1 flex gap-1.5 justify-end">
+            <button
+              onClick={() => {
+                if (annotationPreset.preset) {
+                  saveNamedPreset(annotationPreset.preset, annotationPreset, 'annotation');
+                  return;
+                }
+
+                setPresetPromptKey('ANNOTATION');
+                setPresetPromptMode('save');
+                setPresetNameInput('annotation preset');
+              }}
+              className="text-xs px-2 py-1 rounded transition-colors"
+              style={{ backgroundColor: uiTheme.panelBgSubtle, color: uiTheme.text }}
+            >
+              {annotationPreset.preset ? t('speakers.updatePreset') : t('speakers.savePreset')}
+            </button>
+            {annotationPreset.preset && (
+              <button
+                onClick={() => {
+                  setPresetPromptKey('ANNOTATION');
+                  setPresetPromptMode('save');
+                  setPresetNameInput(`${annotationPreset.preset} copy`);
+                }}
+                className="text-xs px-2 py-1 rounded transition-colors"
+                style={{ backgroundColor: uiTheme.panelBgSubtle, color: uiTheme.text }}
+              >
+                {t('speakers.saveAsPreset')}
+              </button>
+            )}
+            {annotationPreset.preset && (
+              <button
+                onClick={() => {
+                  setPresetPromptKey('ANNOTATION');
+                  setPresetPromptMode('rename');
+                  setPresetNameInput(annotationPreset.preset || '');
+                }}
+                className="text-xs px-2 py-1 rounded transition-colors"
+                style={{ backgroundColor: uiTheme.panelBgSubtle, color: uiTheme.text }}
+              >
+                {t('speakers.renamePreset')}
+              </button>
+            )}
+          </div>
+          {presetPromptKey === 'ANNOTATION' && (
+            <div className="mt-2 p-2 rounded border flex gap-2 items-center" style={{ backgroundColor: uiTheme.panelBgSubtle, borderColor: uiTheme.border }}>
+              <input
+                type="text"
+                value={presetNameInput}
+                  onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setPresetPromptKey(null); } }}
+                onChange={(e) => setPresetNameInput(e.target.value)}
+                placeholder={t('speakers.presetName')}
+                className="flex-1 text-xs px-2 py-1 rounded focus:outline-none"
+                style={{ backgroundColor: uiTheme.inputBg, color: uiTheme.text }}
+                autoFocus
+              />
+              <button
+                onClick={() => {
+                  if (!saveNamedPreset(presetNameInput.trim(), annotationPreset, 'annotation', presetPromptMode === 'rename' ? annotationPreset.preset : undefined)) return;
+                    setPresetPromptKey(null);
+                  setPresetPromptMode('save');
+                }}
+                className="h-7 w-7 rounded text-white inline-flex items-center justify-center"
+                style={{ backgroundColor: secondaryThemeColor }}
+                title={t('common.confirm')}
+              >
+                <Check size={14} />
+              </button>
+              <button
+                onClick={() => {
+                  setPresetPromptKey(null);
+                  setPresetPromptMode('save');
+                }}
+                className="h-7 w-7 rounded inline-flex items-center justify-center"
+                style={{ backgroundColor: uiTheme.panelBgSubtle, color: uiTheme.text }}
+                title={t('common.cancel')}
+              >
+                <X size={14} />
+              </button>
+              </div>
+            )}
+        </div>
+      )}
+      {!panelCollapsed && activeTab === 'project' && (
+        <div className="settings-fields mx-4 mt-3 max-h-[45%] shrink-0 space-y-2 overflow-y-auto rounded-xl border p-3 custom-scrollbar" style={{ backgroundColor: uiTheme.cardBg, borderColor: uiTheme.border }}>
+          <h4 className="setting-heading" style={{ color: uiTheme.text }}>{t('project.layout')}</h4>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5 col-span-2">
+                  <span className="setting-label flex items-center gap-1">
+                    {t('project.fps')}
+                    <Tooltip content={t('project.fpsTip')} placement="bottom" width={224} className="inline-flex" backgroundColor={isDarkMode ? 'rgba(17, 24, 39, 0.78)' : 'rgba(255, 255, 255, 0.78)'} borderColor={`${secondaryThemeColor}33`} textColor={uiTheme.text}>
+                      <span className="inline-flex h-4 w-4 cursor-help items-center justify-center rounded-full border text-[0.625rem] font-semibold" style={{ borderColor: `${secondaryThemeColor}66`, color: secondaryThemeColor, backgroundColor: `${secondaryThemeColor}14` }}>?</span>
+                    </Tooltip>
+                  </span>
+                  {renderNumberInput(config.fps ?? 60, (value) => updateConfig('fps', value), { min: 1, max: 240, className: `w-full border rounded-md px-3 py-2 text-sm focus:outline-none ${inputClass}`, style: inputSurfaceStyle })}
+                </div>
+                <div className="space-y-1.5">
+                  <span className="setting-label">{t('project.width')}</span>
+                  {renderNumberInput(config.dimensions?.width ?? 1920, (value) => updateConfig('dimensions', { ...config.dimensions, width: value }), { min: 1, max: 16384, integer: true, className: `w-full border rounded-md px-3 py-2 text-sm focus:outline-none ${inputClass}`, style: inputSurfaceStyle })}
+                </div>
+                <div className="space-y-1.5">
+                  <span className="setting-label">{t('project.height')}</span>
+                  {renderNumberInput(config.dimensions?.height ?? 1080, (value) => updateConfig('dimensions', { ...config.dimensions, height: value }), { min: 1, max: 16384, integer: true, className: `w-full border rounded-md px-3 py-2 text-sm focus:outline-none ${inputClass}`, style: inputSurfaceStyle })}
+                </div>
+              </div>
+        </div>
+      )}
       {!panelCollapsed && (
-      <div ref={scrollContainerRef} className={`flex-1 overflow-y-auto custom-scrollbar ${activeTab === 'speakers' ? 'px-4 pb-4 pt-0' : activeTab === 'subtitle' ? 'p-0' : 'p-4'}`}>
+      <div ref={scrollContainerRef} className={`min-h-0 flex-1 overflow-y-auto custom-scrollbar ${activeTab === 'global' ? 'p-4 sm:ml-48 sm:p-6' : activeTab === 'subtitle' ? 'p-0' : activeTab === 'speakers' ? 'settings-fields px-4 pb-4 pt-0' : 'settings-fields p-4'}`}>
         {showSubtitleTab && activeTab === 'subtitle' && (
           <div className="h-full min-h-0">{subtitleContent}</div>
         )}
 
         {activeTab === 'global' && (
-          <div className="space-y-6">
+          <>
+          <div hidden={globalPage !== 'appearance'} className="space-y-6">
             <div className="space-y-2">
-              <label className="block text-xs font-medium uppercase tracking-wider opacity-70">{t('global.language')}</label>
+              <label className="block setting-label">{t('global.language')}</label>
               <select
                 value={language}
                 onChange={(e) => onLanguageChange(e.target.value as Language)}
@@ -1380,17 +1673,17 @@ export const SettingsPanel = memo(function SettingsPanel({
               </select>
             </div>
             <div className="space-y-2">
-              <label className="block text-xs font-medium uppercase tracking-wider opacity-70">{t('global.theme')}</label>
+              <label className="block setting-label">{t('global.theme')}</label>
               <div className="flex rounded-lg p-1" style={{ backgroundColor: uiTheme.panelBgSubtle }}>
                 <button 
-                  onClick={() => onThemeChange(false)}
+                  onClick={event => changeTheme(event, false)}
                   className="flex-1 flex items-center justify-center gap-2 py-1.5 rounded-md text-sm transition-colors"
                   style={!isDarkMode ? { color: themeColor, backgroundColor: uiTheme.panelBg, boxShadow: `0 4px 10px ${uiTheme.shadow}` } : { color: uiTheme.textSoft }}
                 >
                   <Sun size={14} /> {t('theme.light')}
                 </button>
                 <button 
-                  onClick={() => onThemeChange(true)}
+                  onClick={event => changeTheme(event, true)}
                   className="flex-1 flex items-center justify-center gap-2 py-1.5 rounded-md text-sm transition-colors"
                   style={isDarkMode ? { backgroundColor: uiTheme.panelBg, color: uiTheme.text, boxShadow: `0 4px 10px ${uiTheme.shadow}` } : { color: uiTheme.textSoft }}
                 >
@@ -1400,7 +1693,7 @@ export const SettingsPanel = memo(function SettingsPanel({
             </div>
 
             <div className="space-y-2">
-              <label className="block text-xs font-medium uppercase tracking-wider opacity-70">{t('global.themeColor')}</label>
+              <label className="block setting-label">{t('global.themeColor')}</label>
               <select
                 value={themeColor}
                 onChange={(e) => onThemeColorChange(e.target.value)}
@@ -1418,7 +1711,7 @@ export const SettingsPanel = memo(function SettingsPanel({
             </div>
 
             <div className="space-y-2">
-              <label className="block text-xs font-medium uppercase tracking-wider opacity-70">{t('global.secondaryThemeColor')}</label>
+              <label className="block setting-label">{t('global.secondaryThemeColor')}</label>
               <select
                 value={secondaryThemeColor}
                 onChange={(e) => onSecondaryThemeColorChange(e.target.value)}
@@ -1451,7 +1744,7 @@ export const SettingsPanel = memo(function SettingsPanel({
             </div>
 
             <div className="space-y-2">
-              <label className="block text-xs font-medium uppercase tracking-wider opacity-70">{t('global.uiFontScale')}</label>
+              <label className="block setting-label">{t('global.uiFontScale')}</label>
               <select
                 value={uiFontScale}
                 onChange={(e) => onUiFontScaleChange(Number(e.target.value))}
@@ -1467,9 +1760,11 @@ export const SettingsPanel = memo(function SettingsPanel({
                 <span className="font-mono">{Math.round(uiFontScale * 100)}%</span>
               </div>
             </div>
+          </div>
+          <div hidden={globalPage !== 'project'} className="space-y-6">
 
             <div className="space-y-2">
-              <label className="block text-xs font-medium uppercase tracking-wider opacity-70">{t('global.autoSaveProject')}</label>
+              <label className="block setting-label">{t('global.autoSaveProject')}</label>
               <button
                 type="button"
                 onClick={() => onAutoSaveProjectChange(!autoSaveProject)}
@@ -1481,7 +1776,7 @@ export const SettingsPanel = memo(function SettingsPanel({
                 }}
               >
                 <span>{autoSaveProject ? t('common.enabled') : t('common.disabled')}</span>
-                <span className="text-xs opacity-70">{t('global.autoSaveProjectHint')}</span>
+                <span className="setting-label">{t('global.autoSaveProjectHint')}</span>
               </button>
             </div>
 
@@ -1489,7 +1784,7 @@ export const SettingsPanel = memo(function SettingsPanel({
               <div className="flex items-start justify-between gap-3">
                 <div className="space-y-1">
                   <div className="flex items-center gap-2">
-                    <label className="block text-xs font-medium uppercase tracking-wider opacity-70">{t('global.projectAssetsCache')}</label>
+                    <label className="block setting-label">{t('global.projectAssetsCache')}</label>
                     <Tooltip
                       content={t('global.projectAssetsCacheHint')}
                       placement="top"
@@ -1515,7 +1810,7 @@ export const SettingsPanel = memo(function SettingsPanel({
                 }}
               >
                 <span>{projectAssetsCacheEnabled ? t('common.enabled') : t('common.disabled')}</span>
-                <span className="text-xs opacity-70">{t('global.projectAssetsCacheToggle')}</span>
+                <span className="setting-label">{t('global.projectAssetsCacheToggle')}</span>
               </button>
               <div className="grid grid-cols-1 gap-2">
                 <button
@@ -1602,7 +1897,7 @@ export const SettingsPanel = memo(function SettingsPanel({
             <div className="rounded-xl border p-3 space-y-3" style={{ borderColor: uiTheme.border, backgroundColor: uiTheme.cardBg }}>
               <div className="flex items-center justify-between gap-3">
                 <div>
-                  <label className="block text-xs font-medium uppercase tracking-wider opacity-70">{t('fontPresets.title')}</label>
+                  <label className="block setting-label">{t('fontPresets.title')}</label>
                   <p className="mt-1 text-[0.6875rem] opacity-60 leading-relaxed">{t('fontPresets.help')}</p>
                 </div>
                 <button
@@ -1632,7 +1927,7 @@ export const SettingsPanel = memo(function SettingsPanel({
                   {currentFontPreset ? (
                     <div className="rounded-lg border p-3 space-y-3" style={{ borderColor: uiTheme.border, backgroundColor: uiTheme.panelBgSubtle }}>
                       <div className="space-y-1">
-                        <span className="text-[0.625rem] uppercase tracking-wider opacity-70">{t('fontPresets.name')}</span>
+                        <span className="setting-label">{t('fontPresets.name')}</span>
                         <input
                           type="text"
                           value={fontPresetNameDraft}
@@ -1655,7 +1950,7 @@ export const SettingsPanel = memo(function SettingsPanel({
                       </div>
 
                       <div className="space-y-1">
-                        <span className="text-[0.625rem] uppercase tracking-wider opacity-70">{t('fontPresets.family')}</span>
+                        <span className="setting-label">{t('fontPresets.family')}</span>
                         <input
                           type="text"
                           value={formatFontFamilyValue(currentFontPreset.family)}
@@ -1666,7 +1961,7 @@ export const SettingsPanel = memo(function SettingsPanel({
                       </div>
 
                       <div className="space-y-1">
-                        <span className="text-[0.625rem] uppercase tracking-wider opacity-70">{t('fontPresets.file')}</span>
+                        <span className="setting-label">{t('fontPresets.file')}</span>
                         <div className="flex gap-2">
                           <input
                             type="text"
@@ -1690,7 +1985,7 @@ export const SettingsPanel = memo(function SettingsPanel({
 
                       <div className="grid grid-cols-2 gap-3">
                         <div className="space-y-1">
-                          <span className="text-[0.625rem] uppercase tracking-wider opacity-70">{t('speakers.fontWeight')}</span>
+                          <span className="setting-label">{t('speakers.fontWeight')}</span>
                           <select
                             value={currentFontPreset.weight || 'normal'}
                             onChange={(event) => handleFontPresetFieldChange(currentFontPreset.id, 'weight', event.target.value)}
@@ -1707,7 +2002,7 @@ export const SettingsPanel = memo(function SettingsPanel({
                           </select>
                         </div>
                         <div className="space-y-1">
-                          <span className="text-[0.625rem] uppercase tracking-wider opacity-70">{t('fontPresets.style')}</span>
+                          <span className="setting-label">{t('fontPresets.style')}</span>
                           <select
                             value={currentFontPreset.style || 'normal'}
                             onChange={(event) => handleFontPresetFieldChange(currentFontPreset.id, 'style', event.target.value)}
@@ -1748,10 +2043,9 @@ export const SettingsPanel = memo(function SettingsPanel({
               )}
             </div>
 
-            <BiliupDirectorySettings language={language} isDarkMode={isDarkMode} themeColor={themeColor} secondaryThemeColor={secondaryThemeColor} />
             {window.electron && (
               <div className="space-y-2">
-                <label className="block text-xs font-medium uppercase tracking-wider opacity-70">{t('global.proxy')}</label>
+                <label className="block setting-label">{t('global.proxy')}</label>
                 <input
                   type="text"
                   value={proxy}
@@ -1764,68 +2058,26 @@ export const SettingsPanel = memo(function SettingsPanel({
               </div>
             )}
           </div>
+          <div hidden={globalPage !== 'biliup'}>
+            <BiliupDirectorySettings language={language} isDarkMode={isDarkMode} themeColor={themeColor} secondaryThemeColor={secondaryThemeColor} />
+          </div>
+          </>
         )}
 
         {activeTab === 'project' && (
-          <div className="space-y-4">
-            <div ref={registerSettingsSection('project-layout')} className="p-4 rounded-xl border space-y-4 shadow-sm" style={{ backgroundColor: uiTheme.cardBg, borderColor: uiTheme.border, boxShadow: `0 6px 18px ${uiTheme.shadow}` }}>
-              <label className="flex items-center gap-2 text-sm font-medium border-b pb-1" style={{ borderColor: uiTheme.border, color: uiTheme.text }}>
-                <LayoutTemplate size={14} /> {t('project.layout')}
-              </label>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1.5 col-span-2">
-                  <span className="text-xs opacity-70 inline-flex items-center gap-1">
-                    {t('project.fps')}
-                    <Tooltip content={t('project.fpsTip')} placement="bottom" width={224} className="inline-flex" backgroundColor={isDarkMode ? 'rgba(17, 24, 39, 0.78)' : 'rgba(255, 255, 255, 0.78)'} borderColor={`${secondaryThemeColor}33`} textColor={uiTheme.text}>
-                      <span className="inline-flex h-4 w-4 cursor-help items-center justify-center rounded-full border text-[0.625rem] font-semibold" style={{ borderColor: `${secondaryThemeColor}66`, color: secondaryThemeColor, backgroundColor: `${secondaryThemeColor}14` }}>?</span>
-                    </Tooltip>
-                  </span>
-                  {renderNumberInput(config.fps ?? 60, (value) => updateConfig('fps', value), { min: 1, max: 240, className: `w-full border rounded-md px-3 py-2 text-sm focus:outline-none ${inputClass}`, style: inputSurfaceStyle })}
-                </div>
-                <div className="space-y-1.5">
-                  <span className="text-xs opacity-70">{t('project.width')}</span>
-                  {renderNumberInput(config.dimensions?.width ?? 1920, (value) => updateConfig('dimensions', { ...config.dimensions, width: value }), { min: 1, max: 16384, integer: true, className: `w-full border rounded-md px-3 py-2 text-sm focus:outline-none ${inputClass}`, style: inputSurfaceStyle })}
-                </div>
-                <div className="space-y-1.5">
-                  <span className="text-xs opacity-70">{t('project.height')}</span>
-                  {renderNumberInput(config.dimensions?.height ?? 1080, (value) => updateConfig('dimensions', { ...config.dimensions, height: value }), { min: 1, max: 16384, integer: true, className: `w-full border rounded-md px-3 py-2 text-sm focus:outline-none ${inputClass}`, style: inputSurfaceStyle })}
-                </div>
-              </div>
-
-              <hr style={{ borderColor: uiTheme.border }} />
-
-              <div className="space-y-2">
-                <span className="text-xs font-semibold flex items-center gap-1 opacity-80"><Layout size={12} /> {t('speakers.layout')}</span>
+          <div className="space-y-2">
+            {renderSection('project-layout', <div className="space-y-2">
                 <div className="grid grid-cols-2 gap-3">
                   <div className="space-y-1.5 col-span-2">
-                    <span className="text-xs opacity-70">{t('project.topLimit')}</span>
-                    {renderNumberInput(config.chatLayout?.paddingTop ?? 48, (value) => updateChatLayout('paddingTop', value), { className: `w-full border rounded-md px-3 py-2 text-sm focus:outline-none ${inputClass}`, style: inputSurfaceStyle })}
+                    {renderLayoutSlider('paddingTop', t('project.topLimit'), config.chatLayout?.paddingTop ?? 48, config.dimensions?.height ?? 1080)}
                     <p className="text-[0.6875rem] opacity-60 leading-relaxed">
                       {t('project.topLimit.help')}
                     </p>
                   </div>
-                  <div className="space-y-1.5 col-span-2">
-                    <div className="grid grid-cols-2 gap-3">
-                      <div className="space-y-1.5">
-                        <span className="text-xs opacity-70">{t('project.topFade')}</span>
-                        <button
-                          type="button"
-                          onClick={() => updateChatLayout('topFadeEnabled', !(config.chatLayout?.topFadeEnabled ?? false))}
-                          className="w-full text-xs px-2 py-2 rounded transition-colors"
-                          style={{
-                            backgroundColor: (config.chatLayout?.topFadeEnabled ?? false) ? `${themeColor}22` : uiTheme.panelBgSubtle,
-                            color: uiTheme.text,
-                            border: `1px solid ${(config.chatLayout?.topFadeEnabled ?? false) ? `${themeColor}55` : uiTheme.border}`
-                          }}
-                        >
-                          {(config.chatLayout?.topFadeEnabled ?? false) ? 'ON' : 'OFF'}
-                        </button>
-                      </div>
-                      <div className="space-y-1.5">
-                        <span className="text-xs opacity-70">{t('project.topFadeHeight')}</span>
-                        {renderNumberInput(config.chatLayout?.topFadeHeight ?? 120, (value) => updateChatLayout('topFadeHeight', Math.max(20, value)), { className: `w-full border rounded-md px-3 py-2 text-sm focus:outline-none ${inputClass}`, style: inputSurfaceStyle })}
-                      </div>
+                  <div className="space-y-1.5 col-span-2 border-t pt-3" style={{ borderColor: uiTheme.border }}>
+                    <div className="space-y-2">
+                      {renderToggleButton(t('project.topFade'), config.chatLayout?.topFadeEnabled ?? false, next => updateChatLayout('topFadeEnabled', next))}
+                      {renderLayoutSlider('topFadeHeight', t('project.topFadeHeight'), config.chatLayout?.topFadeHeight ?? 120, config.dimensions?.height ?? 1080)}
                     </div>
                     <div className="pt-1">
                       <p className="text-[0.6875rem] opacity-60 leading-relaxed">
@@ -1833,24 +2085,16 @@ export const SettingsPanel = memo(function SettingsPanel({
                       </p>
                     </div>
                   </div>
-                  <div className="space-y-1.5">
-                    <span className="text-xs opacity-70">{t('project.bottomPosition')}</span>
-                    {renderNumberInput(config.chatLayout?.paddingBottom ?? 40, (value) => updateChatLayout('paddingBottom', value), { className: `w-full border rounded-md px-3 py-2 text-sm focus:outline-none ${inputClass}`, style: inputSurfaceStyle })}
+                  <div className="col-span-2 border-t pt-3" style={{ borderColor: uiTheme.border }}>
+                    <div className="settings-pair">
+                      {renderLayoutSlider('paddingBottom', t('project.bottomPosition'), config.chatLayout?.paddingBottom ?? 40, config.dimensions?.height ?? 1080)}
+                      {renderLayoutSlider('bubbleLineHeight', t('project.bubbleLineHeight'), config.chatLayout?.bubbleLineHeight ?? 1.35, 2.5)}
+                    </div>
+                    <p className="text-[0.6875rem] opacity-60 leading-relaxed">{t('project.bubbleLineHeight.title')}</p>
                   </div>
-                  <div className="space-y-1.5">
-                    <span className="text-xs opacity-70">{t('project.bubbleLineHeight')}</span>
-                    {renderNumberInput(config.chatLayout?.bubbleLineHeight ?? 1.35, (value) => updateChatLayout('bubbleLineHeight', Math.min(2.5, Math.max(0.8, value))), { min: 0.8, max: 2.5, step: 0.05, className: `w-full border rounded-md px-3 py-2 text-sm focus:outline-none ${inputClass}`, style: inputSurfaceStyle })}
-                    <p className="text-[0.6875rem] opacity-60 leading-relaxed">
-                      {t('project.bubbleLineHeight.title')}
-                    </p>
-                  </div>
-                  <div className="space-y-1.5">
-                    <span className="text-xs opacity-70">{t('project.paddingLeft')}</span>
-                    {renderNumberInput(config.chatLayout?.paddingLeft ?? config.chatLayout?.paddingX ?? 48, (value) => updateChatLayout('paddingLeft', value), { className: `w-full border rounded-md px-3 py-2 text-sm focus:outline-none ${inputClass}`, style: inputSurfaceStyle })}
-                  </div>
-                  <div className="space-y-1.5">
-                    <span className="text-xs opacity-70">{t('project.paddingRight')}</span>
-                    {renderNumberInput(config.chatLayout?.paddingRight ?? config.chatLayout?.paddingX ?? 48, (value) => updateChatLayout('paddingRight', value), { className: `w-full border rounded-md px-3 py-2 text-sm focus:outline-none ${inputClass}`, style: inputSurfaceStyle })}
+                  <div className="settings-pair col-span-2">
+                    {renderLayoutSlider('paddingLeft', t('project.paddingLeft'), config.chatLayout?.paddingLeft ?? config.chatLayout?.paddingX ?? 48, config.dimensions?.width ?? 1920)}
+                    {renderLayoutSlider('paddingRight', t('project.paddingRight'), config.chatLayout?.paddingRight ?? config.chatLayout?.paddingX ?? 48, config.dimensions?.width ?? 1920)}
                   </div>
                 </div>
                 <div className="flex justify-end">
@@ -1875,9 +2119,9 @@ export const SettingsPanel = memo(function SettingsPanel({
                     {t('project.centerPadding')}
                   </button>
                 </div>
-                <div className="space-y-1.5">
+                <div className="space-y-1.5 border-t pt-3" style={{ borderColor: uiTheme.border }}>
                   <div className="flex justify-between items-center">
-                    <span className="text-xs opacity-70">{t('project.bubbleScale')}</span>
+                    <span className="setting-label">{t('project.bubbleScale')}</span>
                     <span className="text-xs font-mono px-1.5 py-0.5 rounded" style={{ color: themeColor, backgroundColor: `${themeColor}18` }}>{(config.chatLayout?.bubbleScale ?? 1.5).toFixed(2)}x</span>
                   </div>
                   <input
@@ -1894,7 +2138,7 @@ export const SettingsPanel = memo(function SettingsPanel({
                 </div>
                 <div className="space-y-1.5">
                   <div className="flex justify-between items-center">
-                    <span className="text-xs opacity-70">{t('project.bubbleMaxWidth')}</span>
+                    <span className="setting-label">{t('project.bubbleMaxWidth')}</span>
                     <span className="text-xs font-mono px-1.5 py-0.5 rounded" style={{ color: themeColor, backgroundColor: `${themeColor}18` }}>{Math.round(config.chatLayout?.bubbleMaxWidthPercent ?? 70)}%</span>
                   </div>
                   <input
@@ -1913,7 +2157,7 @@ export const SettingsPanel = memo(function SettingsPanel({
                 </div>
                 <div className="space-y-1.5">
                   <div className="flex justify-between items-center">
-                    <span className="text-xs opacity-70">{t('project.maxVisibleBubbles')}</span>
+                    <span className="setting-label">{t('project.maxVisibleBubbles')}</span>
                     <span className="text-xs font-mono px-1.5 py-0.5 rounded" style={{ color: themeColor, backgroundColor: `${themeColor}18` }}>{config.chatLayout?.maxVisibleBubbles ?? 3}</span>
                   </div>
                   <input
@@ -1928,139 +2172,57 @@ export const SettingsPanel = memo(function SettingsPanel({
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <span className="text-xs opacity-70">{t('project.compactSpacing')}</span>
+                  <span className="setting-label">{t('project.compactSpacing')}</span>
                   {renderNumberInput(config.chatLayout?.compactSpacing ?? 14, (value) => updateChatLayout('compactSpacing', value), { className: `w-full border rounded-md px-3 py-2 text-sm focus:outline-none ${inputClass}`, style: inputSurfaceStyle })}
                 </div>
-              </div>
-
-              <hr style={{ borderColor: uiTheme.border }} />
-
-              <div ref={registerSettingsSection('project-avatar')} className="space-y-2">
-                <span className="text-xs font-semibold flex items-center gap-1 opacity-80"><Users size={12} /> {t('project.avatarSettings')}</span>
+            </div>)}
+            {renderSection('project-avatar', <div className="space-y-2">
                 <div className="grid grid-cols-2 gap-3">
                   <div className="space-y-1.5">
-                    <span className="text-xs opacity-70">{t('project.avatarSize')}</span>
+                    <span className="setting-label">{t('project.avatarSize')}</span>
                     {renderNumberInput(config.chatLayout?.avatarSize ?? 80, (value) => updateChatLayout('avatarSize', value), { className: `w-full border rounded-md px-3 py-2 text-sm focus:outline-none ${inputClass}`, style: inputSurfaceStyle })}
                   </div>
                   <div className="space-y-1.5">
-                    <span className="text-xs opacity-70">{t('project.speakerNameSize')}</span>
+                    <span className="setting-label">{t('project.speakerNameSize')}</span>
                     {renderNumberInput(config.chatLayout?.speakerNameSize ?? 22, (value) => updateChatLayout('speakerNameSize', value), { className: `w-full border rounded-md px-3 py-2 text-sm focus:outline-none ${inputClass}`, style: inputSurfaceStyle })}
                   </div>
-                  <div className="space-y-1.5">
-                    <label className="block text-xs opacity-70">{t('project.showSpeakerName')}</label>
-                    <button
-                      type="button"
-                      onClick={() => updateChatLayout('showSpeakerName', !(config.chatLayout?.showSpeakerName ?? config.chatLayout?.showMeta ?? true))}
-                      className="w-full flex items-center justify-between rounded-md border px-3 py-2 text-sm transition-colors"
-                      style={{
-                        backgroundColor: (config.chatLayout?.showSpeakerName ?? config.chatLayout?.showMeta ?? true) ? `${secondaryThemeColor}14` : uiTheme.panelBgSubtle,
-                        borderColor: (config.chatLayout?.showSpeakerName ?? config.chatLayout?.showMeta ?? true) ? `${secondaryThemeColor}55` : uiTheme.border,
-                        color: uiTheme.text,
-                      }}
-                    >
-                      <span>{(config.chatLayout?.showSpeakerName ?? config.chatLayout?.showMeta ?? true) ? t('common.enabled') : t('common.disabled')}</span>
-                    </button>
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="block text-xs opacity-70">{t('project.showAvatar')}</label>
-                    <button
-                      type="button"
-                      onClick={() => updateChatLayout('showAvatar', !(config.chatLayout?.showAvatar ?? true))}
-                      className="w-full flex items-center justify-between rounded-md border px-3 py-2 text-sm transition-colors"
-                      style={{
-                        backgroundColor: (config.chatLayout?.showAvatar ?? true) ? `${secondaryThemeColor}14` : uiTheme.panelBgSubtle,
-                        borderColor: (config.chatLayout?.showAvatar ?? true) ? `${secondaryThemeColor}55` : uiTheme.border,
-                        color: uiTheme.text,
-                      }}
-                    >
-                      <span>{(config.chatLayout?.showAvatar ?? true) ? t('common.enabled') : t('common.disabled')}</span>
-                    </button>
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="block text-xs opacity-70">{t('project.showTimestamp')}</label>
-                    <button
-                      type="button"
-                      onClick={() => updateChatLayout('showTimestamp', !(config.chatLayout?.showTimestamp ?? config.chatLayout?.showMeta ?? true))}
-                      className="w-full flex items-center justify-between rounded-md border px-3 py-2 text-sm transition-colors"
-                      style={{
-                        backgroundColor: (config.chatLayout?.showTimestamp ?? config.chatLayout?.showMeta ?? true) ? `${secondaryThemeColor}14` : uiTheme.panelBgSubtle,
-                        borderColor: (config.chatLayout?.showTimestamp ?? config.chatLayout?.showMeta ?? true) ? `${secondaryThemeColor}55` : uiTheme.border,
-                        color: uiTheme.text,
-                      }}
-                    >
-                      <span>{(config.chatLayout?.showTimestamp ?? config.chatLayout?.showMeta ?? true) ? t('common.enabled') : t('common.disabled')}</span>
-                    </button>
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="block text-xs opacity-70">{t('project.compactMode')}</label>
-                    <button
-                      type="button"
-                      onClick={() => updateChatLayout('compactMode', !(config.chatLayout?.compactMode ?? false))}
-                      className="w-full flex items-center justify-between rounded-md border px-3 py-2 text-sm transition-colors"
-                      style={{
-                        backgroundColor: (config.chatLayout?.compactMode ?? false) ? `${secondaryThemeColor}14` : uiTheme.panelBgSubtle,
-                        borderColor: (config.chatLayout?.compactMode ?? false) ? `${secondaryThemeColor}55` : uiTheme.border,
-                        color: uiTheme.text,
-                      }}
-                    >
-                      <span>{(config.chatLayout?.compactMode ?? false) ? t('common.enabled') : t('common.disabled')}</span>
-                    </button>
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="block text-xs opacity-70">{t('project.independentTracks')}</label>
-                    <button
-                      type="button"
-                      onClick={() => updateChatLayout('independentTracksEnabled', !(config.chatLayout?.independentTracksEnabled ?? false))}
-                      className="w-full flex items-center justify-between rounded-md border px-3 py-2 text-sm transition-colors"
-                      style={{
-                        backgroundColor: (config.chatLayout?.independentTracksEnabled ?? false) ? `${secondaryThemeColor}14` : uiTheme.panelBgSubtle,
-                        borderColor: (config.chatLayout?.independentTracksEnabled ?? false) ? `${secondaryThemeColor}55` : uiTheme.border,
-                        color: uiTheme.text,
-                      }}
-                    >
-                      <span>{(config.chatLayout?.independentTracksEnabled ?? false) ? t('common.enabled') : t('common.disabled')}</span>
-                    </button>
-                  </div>
+                  {renderToggleButton(t('project.showSpeakerName'), config.chatLayout?.showSpeakerName ?? config.chatLayout?.showMeta ?? true, next => updateChatLayout('showSpeakerName', next))}
+                  {renderToggleButton(t('project.showAvatar'), config.chatLayout?.showAvatar ?? true, next => updateChatLayout('showAvatar', next))}
+                  {renderToggleButton(t('project.showTimestamp'), config.chatLayout?.showTimestamp ?? config.chatLayout?.showMeta ?? true, next => updateChatLayout('showTimestamp', next))}
+                  {renderToggleButton(t('project.compactMode'), config.chatLayout?.compactMode ?? false, next => updateChatLayout('compactMode', next))}
+                  <div className="col-span-full text-[0.6875rem] opacity-60 leading-relaxed">{t('project.compactModeHelp')}</div>
+                  {renderToggleButton(t('project.independentTracks'), config.chatLayout?.independentTracksEnabled ?? false, next => updateChatLayout('independentTracksEnabled', next))}
+                  <div className="col-span-full text-[0.6875rem] opacity-60 leading-relaxed">{t('project.trackModeHelp')}</div>
                   {(config.chatLayout?.independentTracksEnabled ?? false) ? (
-                    <>
                       <div className="space-y-1.5">
-                        <span className="text-xs opacity-70">{t('project.trackCount')}</span>
+                        <span className="setting-label">{t('project.trackCount')}</span>
                         {renderNumberInput(config.chatLayout?.trackCount ?? 1, (value) => updateChatLayout('trackCount', Math.max(1, Math.round(value))), { integer: true, min: 1, step: 1, className: `w-full border rounded-md px-3 py-2 text-sm focus:outline-none ${inputClass}`, style: inputSurfaceStyle })}
                       </div>
-                      <div className="col-span-2 text-[0.6875rem] opacity-60 leading-relaxed">
-                        {t('project.trackModeHelp')}
-                      </div>
-                    </>
                   ) : null}
                 </div>
-              </div>
+            </div>)}
 
-              <hr style={{ borderColor: uiTheme.border }} />
-
-              <div ref={registerSettingsSection('project-timestamp')} className="space-y-2">
-                <span className="text-xs font-semibold flex items-center gap-1 opacity-80"><Type size={12} /> {t('project.timestampStyle')}</span>
+            {renderSection('project-timestamp', <div className="space-y-2">
                 <div className="grid grid-cols-2 gap-3">
                   <div className="space-y-1.5">
-                    <span className="text-xs opacity-70">{t('project.timestampSize')}</span>
+                    <span className="setting-label">{t('project.timestampSize')}</span>
                     {renderNumberInput(config.chatLayout?.timestampSize ?? 16, (value) => updateChatLayout('timestampSize', value), { className: `w-full border rounded-md px-3 py-2 text-sm focus:outline-none ${inputClass}`, style: inputSurfaceStyle })}
                   </div>
                   <div className="space-y-1.5">
-                    <span className="text-xs opacity-70">{t('project.timestampColor')}</span>
+                    <span className="setting-label">{t('project.timestampColor')}</span>
                     {renderColorInput(config.chatLayout?.timestampColor || '#FFFFFFA6', (value) => updateChatLayout('timestampColor', value))}
                   </div>
                 </div>
                 <div className="space-y-1.5">
-                  <span className="text-xs opacity-70">{t('project.timestampFont')}</span>
+                  <span className="setting-label">{t('project.timestampFont')}</span>
                   {renderFontFamilyFields(config.chatLayout?.timestampFontFamily, (value) => updateChatLayout('timestampFontFamily', value))}
                 </div>
-              </div>
+            </div>)}
 
-              <hr style={{ borderColor: uiTheme.border }} />
-
-                <div ref={registerSettingsSection('project-animation')} className="space-y-2">
-                  <div className="grid grid-cols-2 gap-3">
-                  <div className="space-y-1.5">
-                    <span className="text-xs font-semibold opacity-80 inline-flex items-center gap-1">
+            {renderSection('project-animation', <div className="space-y-2">
+                <div className="settings-pair">
+                  <div>
+                    <span className="setting-heading flex items-center gap-1">
                       {t('project.animationStyle')}
                       <Tooltip content={t('project.animationStyleTip')} placement="bottom" width={224} className="inline-flex" backgroundColor={isDarkMode ? 'rgba(17, 24, 39, 0.78)' : 'rgba(255, 255, 255, 0.78)'} borderColor={`${secondaryThemeColor}33`} textColor={uiTheme.text}>
                         <span className="inline-flex h-4 w-4 cursor-help items-center justify-center rounded-full border text-[0.625rem] font-semibold" style={{ borderColor: `${secondaryThemeColor}66`, color: secondaryThemeColor, backgroundColor: `${secondaryThemeColor}14` }}>?</span>
@@ -2080,10 +2242,10 @@ export const SettingsPanel = memo(function SettingsPanel({
                       <option value="blur">{t('anim.blur')}</option>
                     </select>
                   </div>
-                  <div className="space-y-1.5">
-                    <div className="flex justify-between items-center">
-                      <span className="text-xs font-semibold opacity-80">{t('project.animationSpeed')}</span>
-                      <span className="text-xs font-mono px-1.5 py-0.5 rounded" style={{ color: themeColor, backgroundColor: `${themeColor}18` }}>{(config.chatLayout?.animationDuration ?? 0.2).toFixed(2)}s</span>
+                  <div>
+                    <div className="flex justify-between items-center gap-1">
+                      <span className="setting-heading">{t('project.animationSpeed')}</span>
+                      <span className="text-xs font-mono px-1.5 py-0.5 rounded" style={{ color: uiTheme.text, backgroundColor: `${themeColor}18` }}>{(config.chatLayout?.animationDuration ?? 0.2).toFixed(2)}s</span>
                     </div>
                     <input
                       type="range"
@@ -2098,30 +2260,14 @@ export const SettingsPanel = memo(function SettingsPanel({
                   </div>
                   </div>
                   <div className="space-y-1.5 pt-1">
-                    <label className="block text-xs opacity-70">{t('project.interruptionEffect')}</label>
-                    <button
-                      type="button"
-                      onClick={() => updateChatLayout('interruptionEnabled', !(config.chatLayout?.interruptionEnabled ?? true))}
-                      className="w-full flex items-center justify-between rounded-md border px-3 py-2 text-sm transition-colors"
-                      style={{
-                        backgroundColor: (config.chatLayout?.interruptionEnabled ?? true) ? `${secondaryThemeColor}14` : uiTheme.panelBgSubtle,
-                        borderColor: (config.chatLayout?.interruptionEnabled ?? true) ? `${secondaryThemeColor}55` : uiTheme.border,
-                        color: uiTheme.text,
-                      }}
-                    >
-                      <span>{(config.chatLayout?.interruptionEnabled ?? true) ? t('common.enabled') : t('common.disabled')}</span>
-                    </button>
+                    {renderToggleButton(t('project.interruptionEffect'), config.chatLayout?.interruptionEnabled ?? true, next => updateChatLayout('interruptionEnabled', next))}
                     <p className="text-[0.6875rem] opacity-60 leading-relaxed">{t('project.interruptionEffectHelp')}</p>
                   </div>
-                </div>
-             </div>
+            </div>)}
 
-            <div ref={registerSettingsSection('project-background')} className="p-4 rounded-xl border space-y-4 shadow-sm" style={{ backgroundColor: uiTheme.cardBg, borderColor: uiTheme.border, boxShadow: `0 6px 18px ${uiTheme.shadow}` }}>
-              <label className="flex items-center gap-2 text-sm font-medium border-b pb-1" style={{ borderColor: uiTheme.border, color: uiTheme.text }}>
-                <ImageIcon size={14} /> {t('project.background')}
-              </label>
+            {renderSection('project-background', <div className="space-y-4">
               <div className="space-y-1.5">
-                <span className="text-xs opacity-70">{t('project.backgroundPath')}</span>
+                <span className="setting-label">{t('project.backgroundPath')}</span>
                 <div className="flex gap-2">
                   <input
                     type="text"
@@ -2150,7 +2296,7 @@ export const SettingsPanel = memo(function SettingsPanel({
                 </div>
               </div>
               <div className="space-y-1.5">
-                <span className="text-xs opacity-70">{t('project.assPath')}</span>
+                <span className="setting-label">{t('project.assPath')}</span>
                 <input
                   type="text"
                   value={config.assPath || ''}
@@ -2160,7 +2306,7 @@ export const SettingsPanel = memo(function SettingsPanel({
                 />
               </div>
               <div className="space-y-1.5">
-                <span className="text-xs opacity-70">{t('project.audioPath')}</span>
+                <span className="setting-label">{t('project.audioPath')}</span>
                 <input
                   type="text"
                   value={config.audioPath || ''}
@@ -2172,7 +2318,7 @@ export const SettingsPanel = memo(function SettingsPanel({
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
-                  <span className="text-xs opacity-70">{t('project.backgroundFit')}</span>
+                  <span className="setting-label">{t('project.backgroundFit')}</span>
                   <select
                     value={config.background?.fit || 'cover'}
                     onChange={(e) => updateBackground('fit', e.target.value)}
@@ -2185,7 +2331,7 @@ export const SettingsPanel = memo(function SettingsPanel({
                   </select>
                 </div>
                 <div className="space-y-1.5">
-                  <span className="text-xs opacity-70">{t('project.backgroundPosition')}</span>
+                  <span className="setting-label">{t('project.backgroundPosition')}</span>
                   <select
                     value={config.background?.position || 'center'}
                     onChange={(e) => updateBackground('position', e.target.value)}
@@ -2204,10 +2350,10 @@ export const SettingsPanel = memo(function SettingsPanel({
                   </select>
                 </div>
               </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1.5">
+              <div className="settings-pair">
+                <div>
                   <div className="flex justify-between items-center">
-                    <span className="text-xs opacity-70 inline-flex items-center gap-1">
+                    <span className="setting-label inline-flex items-center gap-1">
                       {t('project.blur')}
                       <Tooltip content={t('project.blurTip')} placement="right-top" width={240} className="inline-flex" backgroundColor={isDarkMode ? 'rgba(17, 24, 39, 0.78)' : 'rgba(255, 255, 255, 0.78)'} borderColor={`${secondaryThemeColor}33`} textColor={uiTheme.text}>
                         <span className="inline-flex h-4 w-4 cursor-help items-center justify-center rounded-full border text-[0.625rem] font-semibold" style={{ borderColor: `${secondaryThemeColor}66`, color: secondaryThemeColor, backgroundColor: `${secondaryThemeColor}14` }}>?</span>
@@ -2225,9 +2371,9 @@ export const SettingsPanel = memo(function SettingsPanel({
                     style={themedRangeStyle}
                   />
                 </div>
-                <div className="space-y-1.5">
+                <div>
                   <div className="flex justify-between items-center">
-                    <span className="text-xs opacity-70">{t('project.brightness')}</span>
+                    <span className="setting-label">{t('project.brightness')}</span>
                     <span className="text-xs font-mono px-1.5 py-0.5 rounded" style={{ color: themeColor, backgroundColor: `${themeColor}18` }}>{Math.round((config.background?.brightness ?? 1) * 100)}%</span>
                   </div>
                   <input
@@ -2242,117 +2388,16 @@ export const SettingsPanel = memo(function SettingsPanel({
                   />
                 </div>
               </div>
-            </div>
+            </div>)}
           </div>
         )}
 
         {activeTab === 'assets' && (
-          <div className="space-y-4">
-               <div className="rounded-xl border p-3 space-y-3 shadow-sm" style={{ borderColor: uiTheme.border, backgroundColor: uiTheme.cardBg, boxShadow: `0 6px 18px ${uiTheme.shadow}` }}>
-                <div ref={backgroundSectionHeaderRef} className="flex items-center justify-between">
-                  <label className="flex items-center gap-2 text-sm font-medium" style={{ color: uiTheme.text }}>
-                    <LayoutTemplate size={14} /> {t('project.insertImages')}
-                  </label>
-                </div>
-
-                <div className="grid grid-cols-3 gap-2">
-                   <button type="button" onClick={() => addBackgroundSlide('image')} data-testid="add-image-asset" title={t('project.addImageAsset')} className="flex min-w-0 items-center justify-center gap-1.5 overflow-hidden whitespace-nowrap px-2 py-2 rounded-lg border text-xs font-medium transition-all duration-300" style={{ borderColor: uiTheme.border, backgroundColor: uiTheme.panelBgSubtle, color: secondaryThemeColor, boxShadow: `0 0 12px ${themeColor}44` }} onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = `${secondaryThemeColor}14`; e.currentTarget.style.boxShadow = `0 0 20px ${themeColor}66, 0 0 40px ${themeColor}22`; }} onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = uiTheme.panelBgSubtle; e.currentTarget.style.boxShadow = `0 0 12px ${themeColor}44`; }}>
-                    <ImageIcon size={16} className="shrink-0" /> <span className="truncate">{t('project.addImageAsset')}</span>
-                  </button>
-                  <button type="button" onClick={() => addBackgroundSlide('text')} data-testid="add-text-asset" title={t('project.addTextAsset')} className="flex min-w-0 items-center justify-center gap-1.5 overflow-hidden whitespace-nowrap px-2 py-2 rounded-lg border text-xs font-medium transition-all duration-300" style={{ borderColor: uiTheme.border, backgroundColor: uiTheme.panelBgSubtle, color: themeColor, boxShadow: `0 0 12px ${secondaryThemeColor}44` }} onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = `${themeColor}14`; e.currentTarget.style.boxShadow = `0 0 20px ${secondaryThemeColor}66, 0 0 40px ${secondaryThemeColor}22`; }} onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = uiTheme.panelBgSubtle; e.currentTarget.style.boxShadow = `0 0 12px ${secondaryThemeColor}44`; }}>
-                    <Type size={16} className="shrink-0" /> <span className="truncate">{t('project.addTextAsset')}</span>
-                  </button>
-                  <button type="button" onClick={() => addBackgroundSlide('audio-viz')} data-testid="add-audio-viz" title={t('project.addAudioVizAsset')} className="flex min-w-0 items-center justify-center gap-1.5 overflow-hidden whitespace-nowrap px-2 py-2 rounded-lg border text-xs font-medium transition-all duration-300" style={{ borderColor: uiTheme.border, backgroundColor: uiTheme.panelBgSubtle, color: secondaryThemeColor, boxShadow: `0 0 12px ${themeColor}44` }} onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = `${secondaryThemeColor}14`; e.currentTarget.style.boxShadow = `0 0 20px ${themeColor}66, 0 0 40px ${themeColor}22`; }} onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = uiTheme.panelBgSubtle; e.currentTarget.style.boxShadow = `0 0 12px ${themeColor}44`; }}>
-                    <AudioLines size={16} className="shrink-0" /> <span className="truncate">{t('project.addAudioVizAsset')}</span>
-                  </button>
-                </div>
-
-                {backgroundSlides.length > 0 ? (
-                  <>
-                    <div ref={backgroundSlideTabsRef} className="flex flex-col gap-1 max-h-[260px] overflow-y-auto custom-scrollbar">                      {tabOrderedSlides.map((slide: any, index: number) => {
-                        const fallbackLabel = slide.type === 'text'
-                          ? `${t('project.assetTypeText')}${index + 1}`
-                          : slide.type === 'audio-viz'
-                          ? `${t('project.assetTypeAudioViz')}${index + 1}`
-                          : `${t('project.assetTypeImage')}${index + 1}`;
-                        const label = (slide.name || '').trim() || fallbackLabel;
-                        const isActive = (currentBackgroundSlide?.id || activeBackgroundSlideTab) === slide.id;
-                        const previewSrc = slide.type === 'image' && slide.image ? (resolveAssetSrc ? resolveAssetSrc(slide.image) : slide.image) : null;
-                        return (
-                          <div
-                            key={slide.id}
-                            data-slide-tab-id={slide.id}
-                            draggable
-                            onMouseLeave={() => setHoveredLayerPreview(null)}
-                            onDragStart={(event) => {
-                              event.dataTransfer.effectAllowed = 'move';
-                              event.dataTransfer.setData('application/x-pomchat-insert-image-tab', slide.id);
-                              setDragTabOrderIds(tabOrderIds);
-                              setDraggingBackgroundSlideId(slide.id);
-                            }}
-                            onDragOver={(event) => event.preventDefault()}
-                            onDrop={() => {
-                              if (draggingBackgroundSlideId) {
-                                reorderBackgroundSlideTabs(draggingBackgroundSlideId, slide.id);
-                                setDraggingBackgroundSlideId(null);
-                              }
-                            }}
-                            onDragEnd={() => setDraggingBackgroundSlideId(null)}
-                            onClick={() => {
-                              setActiveBackgroundSlideTab(slide.id);
-                              onActiveInsertImageChange?.(slide.id);
-                            }}
-                            onDoubleClick={() => {
-                              setActiveBackgroundSlideTab(slide.id);
-                              onActiveInsertImageChange?.(slide.id);
-                              if (typeof slide.start === 'number' && onSeek) {
-                                onSeek(slide.start);
-                              }
-                            }}
-                            className="flex items-center gap-2 px-2 py-2 rounded-lg text-xs transition-colors border cursor-pointer"
-                            style={isActive ? { backgroundColor: `${themeColor}14`, borderColor: themeColor } : { backgroundColor: uiTheme.panelBg, borderColor: uiTheme.border }}
-                          >
-                            <span className="shrink-0 w-6 text-center text-[0.625rem] font-mono font-bold" style={{ color: slide.layer === 'overlay' ? secondaryThemeColor : themeColor }}>
-                              {((slide.layer === 'overlay' ? (slide.overlayOrder ?? 0) : (slide.backgroundOrder ?? 0)) + 1)}
-                            </span>
-                            <div className="shrink-0 w-8 h-8 rounded border flex items-center justify-center overflow-hidden" style={{ borderColor: uiTheme.border, backgroundColor: uiTheme.panelBgSubtle }}>
-                              {slide.type === 'image' && previewSrc ? (
-                                <img src={previewSrc} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" onError={(e) => { e.currentTarget.style.display = 'none'; }} />
-                              ) : slide.type === 'audio-viz' ? (
-                                <AudioLines size={14} style={{ color: slide.audioVizColorMode === 'gradient' ? secondaryThemeColor : (slide.audioVizColor || secondaryThemeColor) }} />
-                              ) : slide.type === 'text' ? (
-                                <div className="px-1 text-[0.5rem] leading-tight text-center line-clamp-2" style={{ color: slide.textColor || uiTheme.textMuted }}>
-                                  {(slide.text || '').slice(0, 6)}
-                                </div>
-                              ) : (
-                                <ImageIcon size={12} style={{ color: uiTheme.textMuted }} />
-                              )}
-                            </div>
-                            <span className="shrink-0 inline-flex items-center justify-center text-[0.625rem] cursor-pointer" style={{ color: slide.type === 'text' ? secondaryThemeColor : themeColor }} onMouseEnter={(e) => setHoveredLayerPreview(slide.type === 'image' && slide.image ? { type: 'image', x: e.clientX, y: e.clientY, image: previewSrc ?? undefined } : slide.type === 'text' ? { type: 'text', x: e.clientX, y: e.clientY, text: slide.text, textColor: slide.textColor, fontFamily: slide.fontFamily, fontSize: slide.fontSize, fontWeight: slide.fontWeight } : null)}>
-                              {slide.type === 'text' ? <Type size={10} /> : <ImageIcon size={10} />}
-                            </span>
-                            <span className="flex-1 truncate" style={{ color: isActive ? uiTheme.text : uiTheme.textMuted }}>{label}</span>
-                            <button type="button" onClick={(e) => { e.stopPropagation(); updateBackgroundSlide(slide.id, (s) => ({ ...s, visible: s.visible === false })); }} className="shrink-0 p-1 rounded hover:opacity-80" style={{ color: slide.visible === false ? uiTheme.textMuted : secondaryThemeColor }} title={slide.visible === false ? t('project.showAsset') : t('project.hideAsset')}>{slide.visible === false ? <EyeOff size={12} /> : <Eye size={12} />}</button>
-                            <button type="button" onClick={(e) => { e.stopPropagation(); duplicateBackgroundSlide(slide.id); }} className="shrink-0 p-1 rounded hover:opacity-80" style={{ color: secondaryThemeColor }} title={t('project.duplicateAsset')}><Copy size={12} /></button>
-                            <button type="button" onClick={(e) => { e.stopPropagation(); removeBackgroundSlide(slide.id); }} className="shrink-0 p-1 rounded hover:opacity-80" style={{ color: '#ef4444' }}><Trash2 size={12} /></button>
-                          </div>
-                        );
-                      })}
-                    </div>
-
-                    {hoveredLayerPreview && typeof document !== 'undefined' ? createPortal(
-                      <div className="fixed z-[9999] rounded-lg border shadow-xl pointer-events-none animate-[slideRight_200ms_ease-out]" style={{ left: Math.min(hoveredLayerPreview.x + 12, window.innerWidth - 260), top: Math.min(hoveredLayerPreview.y - 20, window.innerHeight - 200), borderColor: uiTheme.border, backgroundColor: uiTheme.panelBgElevated, boxShadow: `0 8px 28px ${secondaryThemeColor}22, 0 0 0 1px ${secondaryThemeColor}18`, animation: 'slideRight 200ms ease-out' }}>
-                        {hoveredLayerPreview.type === 'image' && hoveredLayerPreview.image ? (
-                          <img src={resolveAssetSrc ? resolveAssetSrc(hoveredLayerPreview.image) : hoveredLayerPreview.image} alt="" className="max-w-[240px] max-h-[160px] object-contain rounded" referrerPolicy="no-referrer" />
-                        ) : hoveredLayerPreview.type === 'text' ? (
-                          <div className="p-3 text-sm leading-relaxed whitespace-pre-wrap max-w-[240px] max-h-[160px] overflow-y-auto" style={{ color: hoveredLayerPreview.textColor || uiTheme.text, fontFamily: hoveredLayerPreview.fontFamily || 'system-ui', fontSize: `${Math.min(18, (hoveredLayerPreview.fontSize ?? 96) / 6)}px`, fontWeight: hoveredLayerPreview.fontWeight || '700' }}>{hoveredLayerPreview.text}</div>
-                        ) : null}
-                      </div>,
-                      document.body
-                    ) : null}
+          <div className="space-y-2">
 
                     {currentBackgroundSlide ? (
-                      <div className="space-y-3">
+                      <>
+                      {renderSection('asset-content', <div className="space-y-3">
                         <div className="flex items-center gap-2 min-w-0">
                           <div className="shrink-0 w-10 h-10 rounded-md border flex items-center justify-center overflow-hidden" style={{ borderColor: uiTheme.border, backgroundColor: uiTheme.panelBg }}>
                             {currentBackgroundSlide.type === 'audio-viz' ? (
@@ -2391,6 +2436,8 @@ export const SettingsPanel = memo(function SettingsPanel({
                             <Trash2 size={14} />
                           </button>
                         </div>
+                        {renderToggleButton(t('project.templateAsset'), currentBackgroundSlide.isTemplate === true,
+                          (next) => updateBackgroundSlide(currentBackgroundSlide.id, (slide) => ({ ...slide, isTemplate: next })), 'asset-template')}
 
                         {(currentBackgroundSlide.type || 'image') === 'image' ? (
                           <div className="space-y-1.5">
@@ -2442,7 +2489,7 @@ export const SettingsPanel = memo(function SettingsPanel({
                           </div>
                         ) : currentBackgroundSlide.type === 'text' ? (
                           <div className="space-y-1.5">
-                            <span className="text-xs opacity-70">{t('project.textContent')}</span>
+                            <span className="setting-label">{t('project.textContent')}</span>
                             <textarea
                               value={currentBackgroundSlide.text || ''}
                               onChange={(e) => updateBackgroundSlide(currentBackgroundSlide.id, (slide) => ({ ...slide, text: e.target.value }))}
@@ -2480,7 +2527,7 @@ export const SettingsPanel = memo(function SettingsPanel({
 
                         <div className="grid grid-cols-2 gap-3">
                           <div className="space-y-1.5">
-                            <span className="text-xs opacity-70">{t('project.slideStartSeconds')}</span>
+                            <span className="setting-label">{t('project.slideStartSeconds')}</span>
                             <div className="flex gap-2">
                               <div className="flex-1">
                                 {renderNumberInput(currentBackgroundSlide.start ?? 0, (value) => updateBackgroundSlide(currentBackgroundSlide.id, (slide) => ({ ...slide, start: Math.max(0, value) })), { time: true, min: 0, max: currentBackgroundSlide.end ?? 3, step: 0.01, className: `w-full border rounded-md px-3 py-2 text-sm focus:outline-none ${inputClass}`, style: inputSurfaceStyle })}
@@ -2494,7 +2541,7 @@ export const SettingsPanel = memo(function SettingsPanel({
                             </div>
                           </div>
                           <div className="space-y-1.5">
-                            <span className="text-xs opacity-70">{t('project.slideEndSeconds')}</span>
+                            <span className="setting-label">{t('project.slideEndSeconds')}</span>
                             <div className="flex gap-2">
                               <div className="flex-1">
                                 {renderNumberInput(currentBackgroundSlide.end ?? 3, (value) => updateBackgroundSlide(currentBackgroundSlide.id, (slide) => ({ ...slide, end: Math.max(slide.start ?? 0, value) })), { time: true, min: currentBackgroundSlide.start ?? 0, step: 0.01, className: `w-full border rounded-md px-3 py-2 text-sm focus:outline-none ${inputClass}`, style: inputSurfaceStyle })}
@@ -2508,15 +2555,17 @@ export const SettingsPanel = memo(function SettingsPanel({
                             </div>
                           </div>
                         </div>
+                      </div>)}
+                      {renderSection('asset-position', <div className="space-y-3">
 
                         <div className="grid grid-cols-2 gap-3">
                           <div className="space-y-1.5">
-                            <span className="text-xs opacity-70">{t('project.slideScale')}</span>
+                            <span className="setting-label">{t('project.slideScale')}</span>
                             {renderNumberInput(currentBackgroundSlide.scale ?? 1, (value) => updateBackgroundSlide(currentBackgroundSlide.id, (slide) => ({ ...slide, scale: Math.max(0.1, value) })), { min: 0.1, step: 0.05, className: `w-full border rounded-md px-3 py-2 text-sm focus:outline-none ${inputClass}`, style: inputSurfaceStyle })}
                           </div>
                           <div className="space-y-1.5">
                             <div className="flex justify-between items-center gap-2">
-                              <span className="text-xs opacity-70">{t('project.slideRotation')}</span>
+                              <span className="setting-label">{t('project.slideRotation')}</span>
                               <span className="text-xs font-mono px-1.5 py-0.5 rounded shrink-0" style={{ color: themeColor, backgroundColor: `${themeColor}18` }}>{Math.round(currentBackgroundSlide.rotation ?? 0)}°</span>
                             </div>
                             <input
@@ -2536,17 +2585,17 @@ export const SettingsPanel = memo(function SettingsPanel({
 
                         <div className="grid grid-cols-2 gap-3">
                           <div className="space-y-1.5">
-                            <span className="text-xs opacity-70">{t('project.slideOffsetX')}</span>
+                            <span className="setting-label">{t('project.slideOffsetX')}</span>
                             {renderNumberInput(currentBackgroundSlide.offsetX ?? 0, (value) => updateBackgroundSlide(currentBackgroundSlide.id, (slide) => ({ ...slide, offsetX: value })), { step: 2, className: `w-full border rounded-md px-3 py-2 text-sm focus:outline-none ${inputClass}`, style: inputSurfaceStyle })}
                           </div>
                           <div className="space-y-1.5">
-                            <span className="text-xs opacity-70">{t('project.slideOffsetY')}</span>
+                            <span className="setting-label">{t('project.slideOffsetY')}</span>
                             {renderNumberInput(currentBackgroundSlide.offsetY ?? 0, (value) => updateBackgroundSlide(currentBackgroundSlide.id, (slide) => ({ ...slide, offsetY: value })), { step: 2, className: `w-full border rounded-md px-3 py-2 text-sm focus:outline-none ${inputClass}`, style: inputSurfaceStyle })}
                           </div>
                         </div>
 
                         <div className="space-y-2">
-                          <span className="text-xs opacity-70">{t('project.assetAlign')}</span>
+                          <span className="setting-label">{t('project.assetAlign')}</span>
                           <div className="grid grid-cols-3 gap-2">
                             {([
                               ['center-horizontal', t('project.alignHorizontalCenter')],
@@ -2569,9 +2618,9 @@ export const SettingsPanel = memo(function SettingsPanel({
                           </div>
                         </div>
 
-                        <div className="grid grid-cols-2 gap-3">
-                          <div className="space-y-1.5">
-                            <span className="text-xs opacity-70 inline-flex items-center gap-1 h-4">
+                        <div className="settings-pair">
+                          <div>
+                            <span className="setting-label flex items-center gap-1">
                               {t('project.insertImageLayer')}
                               <Tooltip content={t('project.insertImageLayerTip')} placement="bottom" width={240} className="inline-flex" backgroundColor={isDarkMode ? 'rgba(17, 24, 39, 0.78)' : 'rgba(255, 255, 255, 0.78)'} borderColor={`${secondaryThemeColor}33`} textColor={uiTheme.text}>
                                 <span className="inline-flex h-4 w-4 cursor-help items-center justify-center rounded-full border text-[0.625rem] font-semibold" style={{ borderColor: `${secondaryThemeColor}66`, color: secondaryThemeColor, backgroundColor: `${secondaryThemeColor}14` }}>?</span>
@@ -2595,8 +2644,8 @@ export const SettingsPanel = memo(function SettingsPanel({
                               <option value="overlay">{t('project.insertImageLayerOverlay')}</option>
                             </select>
                           </div>
-                          <div className="space-y-1.5" data-testid="asset-layer-order">
-                            <span className="text-xs opacity-70 inline-flex items-center gap-1 h-4">{t('project.insertImageOrder')}</span>
+                          <div data-testid="asset-layer-order">
+                            <span className="setting-label">{t('project.insertImageOrder')}</span>
                             {renderNumberInput(
                               (currentBackgroundSlide.layer || 'background') === 'overlay'
                                 ? ((currentBackgroundSlide.overlayOrder ?? 0) + 1)
@@ -2606,19 +2655,19 @@ export const SettingsPanel = memo(function SettingsPanel({
                             )}
                           </div>
                         </div>
+                      </div>)}
+                      {renderSection('asset-style', <div className="space-y-3">
 
                         {(currentBackgroundSlide.type || 'image') === 'image' ? (
-                          <div className="space-y-2">
-                            <div className="rounded-lg border p-2.5 space-y-2" style={{ borderColor: uiTheme.border, backgroundColor: uiTheme.panelBgSubtle }}>
-                            <div className="grid grid-cols-2 gap-3">
-                              <div className="space-y-1.5">
-                                <span className="text-xs opacity-70">{t('project.imageBorderColor')}</span>
+                          <div className="grid grid-cols-2 gap-x-3 gap-y-1.5">
+                              <div className="row-span-2 grid grid-rows-subgrid">
+                                <span className="setting-label">{t('project.imageBorderColor')}</span>
                                 {renderColorInput(currentBackgroundSlide.imageBorderColor || '#FFFFFF', (value) => updateBackgroundSlide(currentBackgroundSlide.id, (slide) => ({ ...slide, imageBorderColor: value })))}
                               </div>
-                              <div className="space-y-1.5">
+                              <div className="row-span-2 grid grid-rows-subgrid">
                                 <div className="flex justify-between items-center gap-2">
-                                  <span className="text-xs opacity-70">{t('project.imageBorderWidth')}</span>
-                                  <span className="text-xs font-mono px-1.5 py-0.5 rounded shrink-0" style={{ color: themeColor, backgroundColor: `${themeColor}18` }}>{Math.round((currentBackgroundSlide.imageBorderWidth ?? 0) * 10) / 10}px</span>
+                                  <span className="setting-label">{t('project.imageBorderWidth')}</span>
+                                  <span className="text-xs font-mono shrink-0" style={{ color: uiTheme.text }}>{Math.round((currentBackgroundSlide.imageBorderWidth ?? 0) * 10) / 10}px</span>
                                 </div>
                                 <input
                                   type="range"
@@ -2629,22 +2678,18 @@ export const SettingsPanel = memo(function SettingsPanel({
                                   aria-label={t('project.imageBorderWidth')}
                                   data-testid="asset-image-border-width"
                                   onChange={(event) => updateBackgroundSlide(currentBackgroundSlide.id, (slide) => ({ ...slide, imageBorderWidth: Math.max(0, Number(event.target.value)) }))}
-                                  className="w-full"
-                                  style={themedRangeStyle}
+                                  className="w-full self-center"
+                                  style={{ accentColor: secondaryThemeColor }}
                                 />
                               </div>
-                            </div>
-                            </div>
-                            <div className="rounded-lg border p-2.5 space-y-2" style={{ borderColor: uiTheme.border, backgroundColor: uiTheme.panelBgSubtle }}>
-                            <div className="grid grid-cols-2 gap-3">
-                              <div className="space-y-1.5">
-                                <span className="text-xs opacity-70">{t('project.imageShadowColor')}</span>
+                              <div className="row-span-2 grid grid-rows-subgrid">
+                                <span className="setting-label">{t('project.imageShadowColor')}</span>
                                 {renderColorInput(currentBackgroundSlide.imageShadowColor || '#00000066', (value) => updateBackgroundSlide(currentBackgroundSlide.id, (slide) => ({ ...slide, imageShadowColor: value })))}
                               </div>
-                              <div className="space-y-1.5">
+                              <div className="row-span-2 grid grid-rows-subgrid">
                                 <div className="flex justify-between items-center gap-2">
-                                  <span className="text-xs opacity-70">{t('project.imageShadowSize')}</span>
-                                  <span className="text-xs font-mono px-1.5 py-0.5 rounded shrink-0" style={{ color: themeColor, backgroundColor: `${themeColor}18` }}>{Math.round(currentBackgroundSlide.imageShadowSize ?? 0)}px</span>
+                                  <span className="setting-label">{t('project.imageShadowSize')}</span>
+                                  <span className="text-xs font-mono shrink-0" style={{ color: uiTheme.text }}>{Math.round(currentBackgroundSlide.imageShadowSize ?? 0)}px</span>
                                 </div>
                                 <input
                                   type="range"
@@ -2655,12 +2700,10 @@ export const SettingsPanel = memo(function SettingsPanel({
                                   aria-label={t('project.imageShadowSize')}
                                   data-testid="asset-image-shadow-size"
                                   onChange={(event) => updateBackgroundSlide(currentBackgroundSlide.id, (slide) => ({ ...slide, imageShadowSize: Math.max(0, Number(event.target.value)) }))}
-                                  className="w-full"
-                                  style={themedRangeStyle}
+                                  className="w-full self-center"
+                                  style={{ accentColor: secondaryThemeColor }}
                                 />
                               </div>
-                            </div>
-                            </div>
                           </div>
                         ) : null}
 
@@ -2675,14 +2718,14 @@ export const SettingsPanel = memo(function SettingsPanel({
                             <div className="rounded-lg border p-2.5 space-y-2" style={{ borderColor: uiTheme.border, backgroundColor: uiTheme.panelBgSubtle }}>
                               <div className="grid grid-cols-2 gap-3">
                                 <label className="space-y-1.5">
-                                  <span className="text-xs opacity-70">{t('project.audioVizMode')}</span>
+                                  <span className="setting-label">{t('project.audioVizMode')}</span>
                                   <select value={currentBackgroundSlide.audioVizMode === 'energy' ? 'energy' : AUDIO_VIZ_DEFAULT_MODE} data-testid="audio-viz-mode" className={fieldClass} style={inputSurfaceStyle} onChange={(e) => setViz((slide) => ({ ...slide, audioVizMode: e.target.value as 'energy' | 'spectrum' }))}>
                                     <option value="spectrum">{t('project.audioVizModeSpectrum')}</option>
                                     <option value="energy">{t('project.audioVizModeEnergy')}</option>
                                   </select>
                                 </label>
                                 <label className="space-y-1.5">
-                                  <span className="text-xs opacity-70">{t('project.audioVizAlign')}</span>
+                                  <span className="setting-label">{t('project.audioVizAlign')}</span>
                                   <select value={currentBackgroundSlide.audioVizAlignment === 'center' ? 'center' : AUDIO_VIZ_DEFAULT_ALIGNMENT} data-testid="audio-viz-align" className={fieldClass} style={inputSurfaceStyle} onChange={(e) => setViz((slide) => ({ ...slide, audioVizAlignment: e.target.value as 'center' | 'bottom' }))}>
                                     <option value="bottom">{t('project.audioVizBottom')}</option>
                                     <option value="center">{t('project.audioVizCenter')}</option>
@@ -2691,14 +2734,14 @@ export const SettingsPanel = memo(function SettingsPanel({
                               </div>
                               <div className="grid grid-cols-2 gap-3">
                                 <label className="space-y-1.5">
-                                  <span className="text-xs opacity-70">{t('project.audioVizCorners')}</span>
+                                  <span className="setting-label">{t('project.audioVizCorners')}</span>
                                   <select value={currentBackgroundSlide.audioVizCornerStyle === 'square' ? 'square' : 'rounded'} data-testid="audio-viz-corners" className={fieldClass} style={inputSurfaceStyle} onChange={(e) => setViz((slide) => ({ ...slide, audioVizCornerStyle: e.target.value as 'rounded' | 'square' }))}>
                                     <option value="rounded">{t('project.audioVizRounded')}</option>
                                     <option value="square">{t('project.audioVizSquare')}</option>
                                   </select>
                                 </label>
                                 <label className="space-y-1.5">
-                                  <span className="text-xs opacity-70">{t('project.audioVizColorMode')}</span>
+                                  <span className="setting-label">{t('project.audioVizColorMode')}</span>
                                   <select value={colorMode} data-testid="audio-viz-color-mode" className={fieldClass} style={inputSurfaceStyle} onChange={(e) => setViz((slide) => ({ ...slide, audioVizColorMode: e.target.value as 'solid' | 'gradient' }))}>
                                     <option value="solid">{t('project.audioVizSolid')}</option>
                                     <option value="gradient">{t('project.audioVizGradient')}</option>
@@ -2710,21 +2753,17 @@ export const SettingsPanel = memo(function SettingsPanel({
                             <div className="rounded-lg border p-2.5 space-y-2" style={{ borderColor: uiTheme.border, backgroundColor: uiTheme.panelBgSubtle }}>
                               {colorMode === 'solid' ? (
                                 <div className="space-y-1.5">
-                                  <span className="text-xs opacity-70">{t('project.audioVizColor')}</span>
+                                  <span className="setting-label">{t('project.audioVizColor')}</span>
                                   <div data-testid="audio-viz-color">{renderColorInput(currentBackgroundSlide.audioVizColor || AUDIO_VIZ_DEFAULT_COLOR, (value) => setViz((slide) => ({ ...slide, audioVizColor: value })))}</div>
                                 </div>
                               ) : <>
                                 <div className="h-4 rounded border" style={{ borderColor: uiTheme.border, background: `linear-gradient(90deg, ${colors.join(', ')})` }} />
                                 {colors.map((color: string, index: number) => (
                                   <div className="flex items-center gap-2" key={`${index}-${color}`}>
-                                    <span className="flex-1 text-xs opacity-70">{t('project.audioVizGradientColor', { index: index + 1 })}</span>
-                                    <input
-                                      type="color"
-                                      value={toColorPickerValue(color)}
-                                      data-testid={`audio-viz-gradient-color-${index}`}
-                                      className="w-8 h-8 rounded cursor-pointer border-0 p-0 bg-transparent shrink-0 [&::-webkit-color-swatch-wrapper]:p-0 [&::-webkit-color-swatch]:border-none [&::-webkit-color-swatch]:rounded-md shadow-sm"
-                                      onChange={(e) => {
-                                        const next = e.target.value.toUpperCase();
+                                    <span className="flex-1 setting-label">{t('project.audioVizGradientColor', { index: index + 1 })}</span>
+                                    <ColorPicker theme={uiTheme} language={language} value={color}
+                                      data-testid={'audio-viz-gradient-color-' + index}
+                                      onChange={next => {
                                         setViz((slide) => ({
                                           ...slide,
                                           audioVizColors: (Array.isArray(slide.audioVizColors) ? slide.audioVizColors : colors).map((existing: string, colorIndex: number) => (colorIndex === index ? next : existing)),
@@ -2781,29 +2820,29 @@ export const SettingsPanel = memo(function SettingsPanel({
 
                             <div className="grid grid-cols-2 gap-3">
                               <div className="space-y-1.5" data-testid="audio-viz-bars">
-                                <span className="text-xs opacity-70">{t('project.audioVizBars')}</span>
+                                <span className="setting-label">{t('project.audioVizBars')}</span>
                                 {renderNumberInput(currentBackgroundSlide.audioVizBars ?? 48, (value) => setViz((slide) => ({ ...slide, audioVizBars: Math.round(value) })), { integer: true, min: AUDIO_VIZ_BAR_LIMITS.min, max: AUDIO_VIZ_BAR_LIMITS.max, step: AUDIO_VIZ_BAR_LIMITS.step, className: fieldClass, style: inputSurfaceStyle })}
                               </div>
                               <div className="space-y-1.5" data-testid="audio-viz-gain">
-                                <span className="text-xs opacity-70">{t('project.audioVizGain')}</span>
+                                <span className="setting-label">{t('project.audioVizGain')}</span>
                                 {renderNumberInput(currentBackgroundSlide.audioVizGain ?? 5, (value) => setViz((slide) => ({ ...slide, audioVizGain: value })), { min: AUDIO_VIZ_GAIN_LIMITS.min, max: AUDIO_VIZ_GAIN_LIMITS.max, step: AUDIO_VIZ_GAIN_LIMITS.step, className: fieldClass, style: inputSurfaceStyle })}
                               </div>
                             </div>
 
                             <div className="grid grid-cols-2 gap-3">
                               <div className="space-y-1.5" data-testid="audio-viz-smoothing">
-                                <span className="text-xs opacity-70">{t('project.audioVizSmoothing')} (ms)</span>
+                                <span className="setting-label">{t('project.audioVizSmoothing')} (ms)</span>
                                 {renderNumberInput(Math.round((currentBackgroundSlide.audioVizSmoothing ?? 0.04) * 1000), (value) => setViz((slide) => ({ ...slide, audioVizSmoothing: value / 1000 })), { integer: true, min: AUDIO_VIZ_SMOOTHING_LIMITS.min * 1000, max: AUDIO_VIZ_SMOOTHING_LIMITS.max * 1000, step: AUDIO_VIZ_SMOOTHING_LIMITS.step * 1000, className: fieldClass, style: inputSurfaceStyle })}
                               </div>
                               <div className="space-y-1.5" data-testid="audio-viz-width">
-                                <span className="text-xs opacity-70">{t('project.audioVizWidth')}</span>
+                                <span className="setting-label">{t('project.audioVizWidth')}</span>
                                 {renderNumberInput(currentBackgroundSlide.audioVizWidth ?? getAudioVizBaseSize(currentBackgroundSlide, config.dimensions?.width ?? 1920).width, (value) => setViz((slide) => ({ ...slide, audioVizWidth: Math.max(24, Math.round(value)) })), { integer: true, min: 24, step: 10, className: fieldClass, style: inputSurfaceStyle })}
                               </div>
                             </div>
 
                             <div className="grid grid-cols-2 gap-3">
                               <div className="space-y-1.5" data-testid="audio-viz-height">
-                                <span className="text-xs opacity-70">{t('project.audioVizHeight')}</span>
+                                <span className="setting-label">{t('project.audioVizHeight')}</span>
                                 {renderNumberInput(currentBackgroundSlide.audioVizHeight ?? getAudioVizBaseSize(currentBackgroundSlide, config.dimensions?.width ?? 1920).height, (value) => setViz((slide) => ({ ...slide, audioVizHeight: Math.max(16, Math.round(value)) })), { integer: true, min: 16, step: 8, className: fieldClass, style: inputSurfaceStyle })}
                               </div>
                               <div className="space-y-1.5" />
@@ -2822,18 +2861,18 @@ export const SettingsPanel = memo(function SettingsPanel({
                           <>
                             <div className="rounded-lg border p-2.5 space-y-2" style={{ borderColor: uiTheme.border, backgroundColor: uiTheme.panelBgSubtle }}>
                             <div className="space-y-1.5">
-                              <span className="text-xs opacity-70">{t('project.fontFamily')}</span>
+                              <span className="setting-label">{t('project.fontFamily')}</span>
                               {renderFontFamilyFields(currentBackgroundSlide.fontFamily || 'system-ui', (value) => updateBackgroundSlide(currentBackgroundSlide.id, (slide) => ({ ...slide, fontFamily: value })))}
                             </div>
                             </div>
                             <div className="rounded-lg border p-2.5 space-y-2" style={{ borderColor: uiTheme.border, backgroundColor: uiTheme.panelBgSubtle }}>
                             <div className="grid grid-cols-2 gap-3">
                               <div className="space-y-1.5">
-                                <span className="text-xs opacity-70">{t('project.textColor')}</span>
+                                <span className="setting-label">{t('project.textColor')}</span>
                                 {renderColorInput(currentBackgroundSlide.textColor || '#FFFFFF', (value) => updateBackgroundSlide(currentBackgroundSlide.id, (slide) => ({ ...slide, textColor: value })))}
                               </div>
                               <div className="space-y-1.5">
-                                <span className="text-xs opacity-70">{t('project.textAlign')}</span>
+                                <span className="setting-label">{t('project.textAlign')}</span>
                                 <select value={currentBackgroundSlide.textAlign || 'center'} onChange={(e) => updateBackgroundSlide(currentBackgroundSlide.id, (slide) => ({ ...slide, textAlign: e.target.value }))} className={`w-full border rounded-md px-3 py-2 text-xs focus:outline-none ${inputClass}`} style={inputSurfaceStyle}>
                                   <option value="left">{t('project.textAlignLeft')}</option>
                                   <option value="center">{t('project.textAlignCenter')}</option>
@@ -2845,7 +2884,7 @@ export const SettingsPanel = memo(function SettingsPanel({
                             <div className="rounded-lg border p-2.5 space-y-2" style={{ borderColor: uiTheme.border, backgroundColor: uiTheme.panelBgSubtle }}>
                             <div className="grid grid-cols-2 gap-3">
                               <div className="space-y-1.5">
-                                <span className="text-xs opacity-70">{t('project.fontWeight')}</span>
+                                <span className="setting-label">{t('project.fontWeight')}</span>
                                 <select value={currentBackgroundSlide.fontWeight || '700'} onChange={(e) => updateBackgroundSlide(currentBackgroundSlide.id, (slide) => ({ ...slide, fontWeight: e.target.value }))} className={`w-full border rounded-md px-3 py-2 text-xs focus:outline-none ${inputClass}`} style={inputSurfaceStyle}>
                                   <option value="normal">normal</option>
                                   <option value="bold">bold</option>
@@ -2857,7 +2896,7 @@ export const SettingsPanel = memo(function SettingsPanel({
                                 </select>
                               </div>
                               <div className="space-y-1.5">
-                                <span className="text-xs opacity-70">{t('project.fontSize')}</span>
+                                <span className="setting-label">{t('project.fontSize')}</span>
                                 {renderNumberInput(currentBackgroundSlide.fontSize ?? 96, (value) => updateBackgroundSlide(currentBackgroundSlide.id, (slide) => ({ ...slide, fontSize: Math.max(8, value) })), { min: 8, step: 1, className: `w-full border rounded-md px-3 py-2 text-sm focus:outline-none ${inputClass}`, style: inputSurfaceStyle })}
                               </div>
                             </div>
@@ -2865,11 +2904,11 @@ export const SettingsPanel = memo(function SettingsPanel({
                             <div className="rounded-lg border p-2.5 space-y-2" style={{ borderColor: uiTheme.border, backgroundColor: uiTheme.panelBgSubtle }}>
                             <div className="grid grid-cols-2 gap-3">
                               <div className="space-y-1.5">
-                                <span className="text-xs opacity-70">{t('project.textStrokeColor')}</span>
+                                <span className="setting-label">{t('project.textStrokeColor')}</span>
                                 {renderColorInput(currentBackgroundSlide.textStrokeColor || '#000000', (value) => updateBackgroundSlide(currentBackgroundSlide.id, (slide) => ({ ...slide, textStrokeColor: value })))}
                               </div>
                               <div className="space-y-1.5">
-                                <span className="text-xs opacity-70">{t('project.textStrokeWidth')}</span>
+                                <span className="setting-label">{t('project.textStrokeWidth')}</span>
                                 {renderNumberInput(currentBackgroundSlide.textStrokeWidth ?? 0, (value) => updateBackgroundSlide(currentBackgroundSlide.id, (slide) => ({ ...slide, textStrokeWidth: Math.max(0, value) })), { min: 0, step: 0.5, className: `w-full border rounded-md px-3 py-2 text-sm focus:outline-none ${inputClass}`, style: inputSurfaceStyle })}
                               </div>
                             </div>
@@ -2877,21 +2916,23 @@ export const SettingsPanel = memo(function SettingsPanel({
                             <div className="rounded-lg border p-2.5 space-y-2" style={{ borderColor: uiTheme.border, backgroundColor: uiTheme.panelBgSubtle }}>
                             <div className="grid grid-cols-2 gap-3">
                               <div className="space-y-1.5">
-                                <span className="text-xs opacity-70">{t('project.textShadowColor')}</span>
+                                <span className="setting-label">{t('project.textShadowColor')}</span>
                                 {renderColorInput(currentBackgroundSlide.textShadowColor || '#00000088', (value) => updateBackgroundSlide(currentBackgroundSlide.id, (slide) => ({ ...slide, textShadowColor: value })))}
                               </div>
                               <div className="space-y-1.5">
-                                <span className="text-xs opacity-70">{t('project.textShadowSize')}</span>
+                                <span className="setting-label">{t('project.textShadowSize')}</span>
                                 {renderNumberInput(currentBackgroundSlide.textShadowSize ?? 0, (value) => updateBackgroundSlide(currentBackgroundSlide.id, (slide) => ({ ...slide, textShadowSize: Math.max(0, value) })), { min: 0, step: 1, className: `w-full border rounded-md px-3 py-2 text-sm focus:outline-none ${inputClass}`, style: inputSurfaceStyle })}
                               </div>
                             </div>
                             </div>
                           </>
                         ) : null}
+                      </div>)}
+                      {renderSection('asset-animation', <div className="space-y-3">
 
                         <div className="grid grid-cols-2 gap-3">
                           <div className="space-y-1.5">
-                            <span className="text-xs opacity-70">{t('project.animationStyle')}</span>
+                            <span className="setting-label">{t('project.animationStyle')}</span>
                             <select value={currentBackgroundSlide.animationStyle || 'blur'} onChange={(e) => updateBackgroundSlide(currentBackgroundSlide.id, (slide) => ({ ...slide, animationStyle: e.target.value }))} className={`w-full border rounded-md px-3 py-2 text-xs focus:outline-none ${inputClass}`} style={inputSurfaceStyle}>
                               <option value="none">{t('anim.none')}</option>
                               <option value="fade">{t('anim.fade')}</option>
@@ -2903,7 +2944,7 @@ export const SettingsPanel = memo(function SettingsPanel({
                           </div>
                           <div className="space-y-1.5">
                             <div className="flex justify-between items-center gap-2">
-                              <span className="text-xs opacity-70">{t('project.assetAnimationDuration')}</span>
+                              <span className="setting-label">{t('project.assetAnimationDuration')}</span>
                               <span className="text-xs font-mono px-1.5 py-0.5 rounded shrink-0" style={{ color: themeColor, backgroundColor: `${themeColor}18` }}>{Number((currentBackgroundSlide.animationDuration ?? 0.01).toFixed(2))}s</span>
                             </div>
                             <input
@@ -2920,10 +2961,10 @@ export const SettingsPanel = memo(function SettingsPanel({
                             />
                           </div>
                         </div>
-                        <div className="grid grid-cols-2 gap-3">
+                        <div className="space-y-3">
                           <div className="space-y-1.5">
                             <div className="flex justify-between items-center gap-2">
-                              <span className="text-xs opacity-70">{t('project.assetOpacity')}</span>
+                              <span className="setting-label">{t('project.assetOpacity')}</span>
                               <span className="text-xs font-mono px-1.5 py-0.5 rounded shrink-0" style={{ color: themeColor, backgroundColor: `${themeColor}18` }}>{Math.round((currentBackgroundSlide.opacity ?? 1) * 100)}%</span>
                             </div>
                             <input
@@ -2939,30 +2980,15 @@ export const SettingsPanel = memo(function SettingsPanel({
                               style={themedRangeStyle}
                             />
                           </div>
-                          <div className="space-y-1.5">
-                            <label className="block text-xs opacity-70">{t('project.insertImageInheritFilters')}</label>
-                            <button
-                              type="button"
-                              onClick={() => updateBackgroundSlide(currentBackgroundSlide.id, (slide) => ({ ...slide, inheritBackgroundFilters: !(slide.inheritBackgroundFilters ?? true) }))}
-                              disabled={(currentBackgroundSlide.layer || 'background') === 'overlay'}
-                              className="w-full flex items-center justify-between rounded-md border px-3 py-2 text-sm transition-colors disabled:opacity-50"
-                              style={{
-                                backgroundColor: (currentBackgroundSlide.inheritBackgroundFilters ?? true) ? `${secondaryThemeColor}14` : uiTheme.panelBg,
-                                borderColor: (currentBackgroundSlide.inheritBackgroundFilters ?? true) ? `${secondaryThemeColor}55` : uiTheme.border,
-                                color: uiTheme.text,
-                              }}
-                            >
-                              <span>{(currentBackgroundSlide.inheritBackgroundFilters ?? true) ? t('common.enabled') : t('common.disabled')}</span>
-                            </button>
-                          </div>
+                          {renderToggleButton(
+                            t('project.insertImageInheritFilters'), currentBackgroundSlide.inheritBackgroundFilters ?? true,
+                            next => updateBackgroundSlide(currentBackgroundSlide.id, slide => ({ ...slide, inheritBackgroundFilters: next })),
+                            'asset-inherit-filters', { disabled: currentBackgroundSlide.layer === 'overlay' },
+                          )}
                         </div>
-                      </div>
+                      </div>)}
+                      </>
                     ) : null}
-                  </>
-                ) : (
-                  <div className="text-xs opacity-60">{t('project.insertImagesEmpty')}</div>
-                )}
-              </div>
             </div>
           )}
 
@@ -3012,15 +3038,13 @@ export const SettingsPanel = memo(function SettingsPanel({
                   const speaker = config.speakers[key];
                   const speakerLocked = speaker.lockPreset === true;
                   return (
-                    <div key={key} className="p-4 rounded-xl border space-y-4 shadow-sm" style={{ backgroundColor: uiTheme.cardBg, borderColor: uiTheme.border, boxShadow: `0 6px 18px ${uiTheme.shadow}` }}>
-                      
-                      {/* Header & Base Settings */}
-                    <div ref={registerSettingsSection('speaker-basic')} className="flex flex-col gap-3">
+                  <div key={key} className="space-y-2">
+                    {renderSection('speaker-basic', <div className="flex flex-col gap-3">
                       <div className="flex justify-between items-center">
-                        <span className="font-bold px-2 py-0.5 rounded text-xs" style={{ backgroundColor: uiTheme.panelBgSubtle, color: uiTheme.text }}>{key} ({t('speakers.role')})</span>
+                        <label className="setting-label" htmlFor="speaker-name">{t('speakers.name')}</label>
                         <div className="flex items-center gap-2">
                           <input 
-                            type="text" 
+                            id="speaker-name" type="text"
                             value={speaker.name}
                             className={`bg-transparent border-b focus:outline-none w-20 text-right text-sm ${isDarkMode ? 'border-gray-600' : 'border-gray-300'}`}
                             style={{ borderColor: `${themeColor}66` }}
@@ -3052,7 +3076,7 @@ export const SettingsPanel = memo(function SettingsPanel({
                           onError={handleAvatarError}
                         />
                         <div className="flex-1 space-y-1">
-                          <span className="text-[0.625rem] uppercase tracking-wider opacity-70 block">{t('speakers.avatar')}</span>
+                          <span className="setting-label block">{t('speakers.avatar')}</span>
                           <div className="flex gap-2">
                             <input 
                               type="text" 
@@ -3094,16 +3118,10 @@ export const SettingsPanel = memo(function SettingsPanel({
                         </div>
                       </div>
 
-                      {renderToggleButton(
-                        t('project.showAvatar'),
-                        speaker.showAvatar !== false,
-                        (next) => updateSpeaker(key, (currentSpeaker) => ({ ...currentSpeaker, showAvatar: next }), { preservePreset: true }),
-                        'speaker-show-avatar',
-                      )}
-
-                      <div className="flex justify-between items-center pt-1 gap-2">
-                        <div className="flex-1 flex items-center gap-1">
-                          <select 
+                      <div className="space-y-1 pt-1">
+                        <h4 className="setting-heading">{t('speakers.presetSettings')}</h4>
+                        <div className="min-w-0 flex items-center gap-2">
+                          <select aria-label={t('speakers.presetSettings')}
                             value={speaker.preset || ""}
                             onChange={(e) => {
                               const val = e.target.value;
@@ -3112,7 +3130,7 @@ export const SettingsPanel = memo(function SettingsPanel({
                                 if (!val) return { ...currentSpeaker, preset: '', lockPreset: false };
                                 const presetData = normalizePresetPayload(presets[val]);
                                 if (!presetData) return currentSpeaker;
-                                return { ...applyPresetPayload(currentSpeaker, presetData), preset: val };
+                                return { ...applyPresetPayload(currentSpeaker, presetData), preset: val, lockPreset: true };
                               }, { preservePreset: true });
                             }}
                             className={`flex-1 border rounded px-1 py-1 text-xs focus:outline-none w-full ${inputClass}`}
@@ -3124,7 +3142,7 @@ export const SettingsPanel = memo(function SettingsPanel({
                             ))}
                           </select>
                           <Tooltip content={t('speakers.lockPresetHint') || '锁定预设：开启后除说话人名称与预设外，其他样式选项不可修改'} placement="top" width={240} backgroundColor={isDarkMode ? 'rgba(17, 24, 39, 0.78)' : 'rgba(255, 255, 255, 0.78)'} borderColor={`${secondaryThemeColor}33`} textColor={uiTheme.text}>
-                            <label className="flex items-center gap-1.5 shrink-0 cursor-pointer select-none" style={{ opacity: speaker.preset ? 1 : 0.45 }}>
+                            <label className="inline-flex items-center gap-1.5 shrink-0 select-none text-sm">
                               <input
                                 type="checkbox"
                                 disabled={!speaker.preset}
@@ -3143,10 +3161,10 @@ export const SettingsPanel = memo(function SettingsPanel({
                                     lockPreset: true,
                                   };
                                 }, { preservePreset: true })}
-                                className="w-3.5 h-3.5"
+                                className="size-4 shrink-0"
                                 style={{ accentColor: secondaryThemeColor }}
                               />
-                              <span className="text-[0.625rem] whitespace-nowrap">{t('speakers.lockPreset') || '锁定预设'}</span>
+                              <span className="whitespace-nowrap">{t('speakers.lockPreset') || '锁定预设'}</span>
                             </label>
                           </Tooltip>
                           {speaker.preset && presets[speaker.preset] && (
@@ -3169,13 +3187,38 @@ export const SettingsPanel = memo(function SettingsPanel({
                           type="button"
                           onClick={() => onOpenPresetInStyleManager?.(speaker.preset)}
                           disabled={!speaker.preset}
-                          className="w-full text-xs px-2 py-1.5 rounded border transition-all duration-300"
+                          className="w-full inline-flex items-center justify-center gap-1.5 text-xs px-2 py-1.5 rounded border transition-all duration-300"
                           style={{ borderColor: `${secondaryThemeColor}55`, color: speaker.preset ? secondaryThemeColor : uiTheme.textMuted, backgroundColor: `${secondaryThemeColor}12`, opacity: speaker.preset ? 1 : 0.45, cursor: speaker.preset ? 'pointer' : 'default' }}
                           title={t('speakers.jumpToPreset')}
                         >
+                          <Wrench size={14} aria-hidden="true" />
                           {t('speakers.jumpToPreset')}
                         </button>
                       </div>
+                      {renderToggleButton(
+                        t('project.showAvatar'),
+                        speaker.showAvatar !== false,
+                        (next) => updateSpeaker(key, (currentSpeaker) => ({ ...currentSpeaker, showAvatar: next }), { preservePreset: true }),
+                        'speaker-show-avatar',
+                      )}
+                      <div className="space-y-1" style={{ opacity: speakerLocked ? 0.5 : 1 }}>
+                        <span className="setting-label">{t('speakers.side')}</span>
+                        <select disabled={speakerLocked} aria-label={t('speakers.side')}
+                          value={speaker.side}
+                          onChange={(e) => {
+                            updateSpeaker(key, (currentSpeaker) => ({
+                              ...currentSpeaker,
+                              side: e.target.value
+                            }));
+                          }}
+                          className={`w-full border rounded px-2 py-1.5 text-xs focus:outline-none ${inputClass}`}
+                          style={inputSurfaceStyle}
+                        >
+                          <option value="left">{t('speakers.side.left')}</option>
+                          <option value="right">{t('speakers.side.right')}</option>
+                        </select>
+                      </div>
+
                       {presetPromptKey === key && (
                         <div className="mt-2 p-2 rounded border flex gap-2 items-center" style={{ backgroundColor: uiTheme.panelBgSubtle, borderColor: uiTheme.border }}>
                           <input 
@@ -3217,39 +3260,34 @@ export const SettingsPanel = memo(function SettingsPanel({
                         <div style={{ pointerEvents: speakerLocked ? 'none' : undefined, opacity: speakerLocked ? 0.5 : 1 }}>
                           <div className="grid grid-cols-3 gap-3 pt-2">
                             <div className="space-y-1">
-                              <span className="text-[0.625rem] uppercase tracking-wider opacity-70">{t('speakers.trackIndex')}</span>
+                              <span className="setting-label">{t('speakers.trackIndex')}</span>
                               {renderNumberInput(speaker.style?.trackIndex ?? 1, (value) => updateSpeakerStyle(key, 'trackIndex', Math.max(1, Math.round(value))), { integer: true, min: 1, max: Math.max(1, config.chatLayout?.trackCount ?? 1), step: 1, className: `w-full border rounded px-2 py-1.5 text-xs focus:outline-none ${inputClass}`, style: inputSurfaceStyle })}
                             </div>
                             <div className="space-y-1">
-                              <span className="text-[0.625rem] uppercase tracking-wider opacity-70">{t('speakers.trackPaddingLeft')}</span>
+                              <span className="setting-label">{t('speakers.trackPaddingLeft')}</span>
                               {renderNumberInput(speaker.style?.trackPaddingLeft ?? 5, (value) => updateSpeakerStyle(key, 'trackPaddingLeft', Math.max(0, value)), { min: 0, step: 1, className: `w-full border rounded px-2 py-1.5 text-xs focus:outline-none ${inputClass}`, style: inputSurfaceStyle })}
                             </div>
                             <div className="space-y-1">
-                              <span className="text-[0.625rem] uppercase tracking-wider opacity-70">{t('speakers.trackPaddingRight')}</span>
+                              <span className="setting-label">{t('speakers.trackPaddingRight')}</span>
                               {renderNumberInput(speaker.style?.trackPaddingRight ?? 5, (value) => updateSpeakerStyle(key, 'trackPaddingRight', Math.max(0, value)), { min: 0, step: 1, className: `w-full border rounded px-2 py-1.5 text-xs focus:outline-none ${inputClass}`, style: inputSurfaceStyle })}
                             </div>
                           </div>
                         </div>
                       ) : null}
-                    </div>
+                    </div>)}
 
-                    <div className="space-y-4" style={{ pointerEvents: speakerLocked ? 'none' : undefined, opacity: speakerLocked ? 0.5 : 1 }}>
-                    <hr style={{ borderColor: uiTheme.border }} />
-
-                    {/* Font Settings */}
-                    <div ref={registerSettingsSection('speaker-typography')} className="space-y-2">
-                      <span className="text-xs font-semibold flex items-center gap-1 opacity-80"><Type size={12} /> {t('speakers.typography')}</span>
+                    {renderSection('speaker-typography', <div className="space-y-2">
                       <div className="grid grid-cols-2 gap-2">
                         <div className="space-y-1 col-span-2">
-                          <span className="text-[0.625rem] uppercase tracking-wider opacity-70">{t('speakers.font')}</span>
+                          <span className="setting-label">{t('speakers.font')}</span>
                           {renderFontFamilyFields(speaker.style?.fontFamily, (value) => updateSpeakerStyle(key, 'fontFamily', value))}
                         </div>
                         <div className="space-y-1">
-                          <span className="text-[0.625rem] uppercase tracking-wider opacity-70">{t('speakers.fontSize')}</span>
+                          <span className="setting-label">{t('speakers.fontSize')}</span>
                           {renderNumberInput(speaker.style?.fontSize ?? 30, (value) => updateSpeakerStyle(key, 'fontSize', value), { className: `w-full border rounded px-2 py-1.5 text-xs focus:outline-none ${inputClass}`, style: inputSurfaceStyle })}
                         </div>
                         <div className="space-y-1">
-                          <span className="text-[0.625rem] uppercase tracking-wider opacity-70">{t('speakers.fontWeight')}</span>
+                          <span className="setting-label">{t('speakers.fontWeight')}</span>
                           <select 
                             value={speaker.style?.fontWeight || 'normal'}
                             onChange={(e) => updateSpeakerStyle(key, 'fontWeight', e.target.value)}
@@ -3268,48 +3306,20 @@ export const SettingsPanel = memo(function SettingsPanel({
                           </select>
                         </div>
                       </div>
-                    </div>
+                    </div>, speakerLocked)}
 
-                    <hr style={{ borderColor: uiTheme.border }} />
-
-                    {/* Position */}
-                    <div ref={registerSettingsSection('speaker-pose')} className="space-y-2">
-                      <span className="text-xs font-semibold flex items-center gap-1 opacity-80"><ArrowLeftRight size={12} /> {t('speakers.side')}</span>
+                    {renderSection('speaker-name', <div className="space-y-2">
                       <div className="space-y-1">
-                        <span className="text-[0.625rem] uppercase tracking-wider opacity-70">{t('speakers.side')}</span>
-                        <select 
-                          value={speaker.side}
-                          onChange={(e) => {
-                            updateSpeaker(key, (currentSpeaker) => ({
-                              ...currentSpeaker,
-                              side: e.target.value
-                            }));
-                          }}
-                          className={`w-full border rounded px-2 py-1.5 text-xs focus:outline-none ${inputClass}`}
-                          style={inputSurfaceStyle}
-                        >
-                          <option value="left">{t('speakers.side.left')}</option>
-                          <option value="right">{t('speakers.side.right')}</option>
-                        </select>
-                      </div>
-                    </div>
-
-                    <hr style={{ borderColor: uiTheme.border }} />
-
-                    {/* Name */}
-                    <div ref={registerSettingsSection('speaker-name')} className="space-y-2">
-                      <span className="text-xs font-semibold flex items-center gap-1 opacity-80"><User size={12} /> {t('speakers.name')}</span>
-                      <div className="space-y-1">
-                        <span className="text-[0.625rem] uppercase tracking-wider opacity-70">{t('speakers.nameFont')}</span>
+                        <span className="setting-label">{t('speakers.nameFont')}</span>
                         {renderFontFamilyFields(speaker.style?.nameFontFamily, (value) => updateSpeakerStyle(key, 'nameFontFamily', value))}
                       </div>
                       <div className="grid grid-cols-2 gap-3">
                         <div className="space-y-1">
-                          <span className="text-[0.625rem] uppercase tracking-wider font-mono">{t('speakers.nameColor')}</span>
+                          <span className="setting-label">{t('speakers.nameColor')}</span>
                           {renderColorInput(speaker.style?.nameColor || '#FFFFFF', (value) => updateSpeakerStyle(key, 'nameColor', value))}
                         </div>
                         <div className="space-y-1">
-                          <span className="text-[0.625rem] uppercase tracking-wider opacity-70">{t('speakers.nameFontWeight')}</span>
+                          <span className="setting-label">{t('speakers.nameFontWeight')}</span>
                           <select
                             value={speaker.style?.nameFontWeight || '700'}
                             onChange={(e) => updateSpeakerStyle(key, 'nameFontWeight', e.target.value)}
@@ -3330,28 +3340,24 @@ export const SettingsPanel = memo(function SettingsPanel({
                       </div>
                       <div className="grid grid-cols-2 gap-3">
                         <div className="space-y-1">
-                          <span className="text-[0.625rem] uppercase tracking-wider font-mono">{t('speakers.nameStrokeColor')}</span>
+                          <span className="setting-label">{t('speakers.nameStrokeColor')}</span>
                           {renderColorInput(speaker.style?.nameStrokeColor || '#000000', (value) => updateSpeakerStyle(key, 'nameStrokeColor', value))}
                         </div>
                         <div className="space-y-1">
-                          <span className="text-[0.625rem] uppercase tracking-wider opacity-70">{t('speakers.nameStrokeWidth')}</span>
+                          <span className="setting-label">{t('speakers.nameStrokeWidth')}</span>
                           {renderNumberInput(speaker.style?.nameStrokeWidth ?? 0, (value) => updateSpeakerStyle(key, 'nameStrokeWidth', value), { min: 0, max: 12, className: `w-full border rounded px-2 py-1.5 text-xs focus:outline-none ${inputClass}`, style: inputSurfaceStyle })}
                         </div>
                       </div>
-                    </div>
+                    </div>, speakerLocked)}
 
-                    <hr style={{ borderColor: uiTheme.border }} />
-
-                    {/* Colors & Background */}
-                    <div ref={registerSettingsSection('speaker-colors')} className="space-y-2">
-                      <span className="text-xs font-semibold flex items-center gap-1 opacity-80"><div className="w-3 h-3 rounded-full flex items-center justify-center border shadow-sm" style={{ backgroundColor: themeColor }}></div> {t('speakers.colors')}</span>
+                    {renderSection('speaker-colors', <div className="space-y-2">
                       <div className="grid grid-cols-2 gap-3">
                         <div className="space-y-1">
-                          <span className="text-[0.625rem] uppercase tracking-wider font-mono">{t('style.backgroundColor')}</span>
+                          <span className="setting-label">{t('style.backgroundColor')}</span>
                           {renderColorInput(speaker.style?.bgColor || '#3B82F6', (value) => updateSpeakerStyle(key, 'bgColor', value))}
                         </div>
                         <div className="space-y-1">
-                          <span className="text-[0.625rem] uppercase tracking-wider font-mono">{t('style.textColor')}</span>
+                          <span className="setting-label">{t('style.textColor')}</span>
                           {renderColorInput(speaker.style?.textColor || '#FFFFFF', (value) => updateSpeakerStyle(key, 'textColor', value))}
                         </div>
                       </div>
@@ -3379,7 +3385,7 @@ export const SettingsPanel = memo(function SettingsPanel({
                       </div>
 
                       <div className="space-y-1 pt-1">
-                        <span className="text-[0.625rem] uppercase tracking-wider opacity-70">{t('speakers.opacity')}</span>
+                        <span className="setting-label">{t('speakers.opacity')}</span>
                         <div className="flex items-center gap-2">
                           <input
                             type="range" min="0" max="1" step="0.05"
@@ -3391,48 +3397,44 @@ export const SettingsPanel = memo(function SettingsPanel({
                         </div>
                       </div>
 
-                      <div className="grid grid-cols-2 gap-2 pt-1">
+                      <div className="space-y-2 pt-1">
                         {renderToggleButton(t('speakers.bubbleShadow'), speaker.style?.bubbleShadow !== false, (next) => updateSpeakerStyle(key, 'bubbleShadow', next), 'speaker-bubble-shadow')}
                         {renderToggleButton(t('speakers.textShadow'), speaker.style?.textShadow !== false, (next) => updateSpeakerStyle(key, 'textShadow', next), 'speaker-text-shadow')}
                       </div>
 
-                    </div>
+                    </div>, speakerLocked)}
 
-                    <hr style={{ borderColor: uiTheme.border }} />
-
-                    {/* Borders */}
-                    <div ref={registerSettingsSection('speaker-border')} className="space-y-2">
-                      <span className="text-xs font-semibold flex items-center gap-1 opacity-80"><Box size={12} /> {t('speakers.border')}</span>
+                    {renderSection('speaker-border', <div className="space-y-2">
 
                       <div className="grid grid-cols-2 gap-x-3 gap-y-2">
                         <div className="space-y-1">
-                          <span className="text-[0.625rem] uppercase tracking-wider font-mono">{t('speakers.avatarBorderColor')}</span>
+                          <span className="setting-label">{t('speakers.avatarBorderColor')}</span>
                           {renderColorInput(speaker.style?.avatarBorderColor || '#FFFFFF', (value) => updateSpeakerStyle(key, 'avatarBorderColor', value))}
                         </div>
                         <div className="space-y-1">
-                          <span className="text-[0.625rem] uppercase tracking-wider opacity-70">{t('speakers.avatarBorderWidth') || '头像描边粗细'}</span>
+                          <span className="setting-label">{t('speakers.avatarBorderWidth') || '头像描边粗细'}</span>
                           {renderNumberInput(speaker.style?.avatarBorderWidth ?? 4, (value) => updateSpeakerStyle(key, 'avatarBorderWidth', value), { min: 0, max: 10, className: `w-full border rounded px-2 py-1.5 text-xs focus:outline-none ${inputClass}`, style: inputSurfaceStyle })}
                         </div>
                       </div>
 
                       <div className="grid grid-cols-2 gap-x-3 gap-y-2">
                         <div className="space-y-1">
-                          <span className="text-[0.625rem] uppercase tracking-wider font-mono">{t('speakers.borderColor')}</span>
+                          <span className="setting-label">{t('speakers.borderColor')}</span>
                           {renderColorInput(speaker.style?.borderColor || '#FFFFFF', (value) => updateSpeakerStyle(key, 'borderColor', value))}
                         </div>
                         <div className="space-y-1">
-                          <span className="text-[0.625rem] uppercase tracking-wider opacity-70">{t('speakers.borderWidth')}</span>
+                          <span className="setting-label">{t('speakers.borderWidth')}</span>
                           {renderNumberInput(speaker.style?.borderWidth ?? 0, (value) => updateSpeakerStyle(key, 'borderWidth', value), { min: 0, max: 10, className: `w-full border rounded px-2 py-1.5 text-xs focus:outline-none ${inputClass}`, style: inputSurfaceStyle })}
                         </div>
                       </div>
 
                       <div className="grid grid-cols-2 gap-x-3 gap-y-2">
                         <div className="space-y-1">
-                          <span className="text-[0.625rem] uppercase tracking-wider opacity-70">{t('speakers.borderRadius')}</span>
+                          <span className="setting-label">{t('speakers.borderRadius')}</span>
                           {renderNumberInput(speaker.style?.borderRadius ?? 28, (value) => updateSpeakerStyle(key, 'borderRadius', value), { min: 0, max: 64, className: `w-full border rounded px-2 py-1.5 text-xs focus:outline-none ${inputClass}`, style: inputSurfaceStyle })}
                         </div>
                         <div className="space-y-1">
-                          <span className="text-[0.625rem] uppercase tracking-wider opacity-70">{t('speakers.borderOpacity')}</span>
+                          <span className="setting-label">{t('speakers.borderOpacity')}</span>
                           <div className="flex items-center gap-2">
                             <input
                               type="range" min="0" max="1" step="0.05"
@@ -3445,30 +3447,25 @@ export const SettingsPanel = memo(function SettingsPanel({
                           </div>
                         </div>
                       </div>
-                    </div>
+                    </div>, speakerLocked)}
 
-                    <hr style={{ borderColor: uiTheme.border }} />
-
-                    {/* Layout */}
-                     <div ref={registerSettingsSection('speaker-layout')} className="space-y-2">
-                       <span className="text-xs font-semibold flex items-center gap-1 opacity-80"><Layout size={12} /> {t('speakers.layout')}</span>
+                    {renderSection('speaker-layout', <div className="space-y-2">
                        
                        <div className="grid grid-cols-2 gap-2">
                         <div className="space-y-1">
-                          <span className="text-[0.625rem] uppercase tracking-wider opacity-70">{t('speakers.paddingX')}</span>
+                          <span className="setting-label">{t('speakers.paddingX')}</span>
                           {renderNumberInput(speaker.style?.paddingX ?? 20, (value) => updateSpeakerStyle(key, 'paddingX', value), { className: `w-full border rounded px-2 py-1 text-xs focus:outline-none ${inputClass}`, style: inputSurfaceStyle })}
                         </div>
                         <div className="space-y-1">
-                          <span className="text-[0.625rem] uppercase tracking-wider opacity-70">{t('speakers.paddingY')}</span>
+                          <span className="setting-label">{t('speakers.paddingY')}</span>
                           {renderNumberInput(speaker.style?.paddingY ?? 12, (value) => updateSpeakerStyle(key, 'paddingY', value), { className: `w-full border rounded px-2 py-1 text-xs focus:outline-none ${inputClass}`, style: inputSurfaceStyle })}
                         </div>
                         <div className="space-y-1">
-                          <span className="text-[0.625rem] uppercase tracking-wider opacity-70">{t('speakers.shadow')}</span>
+                          <span className="setting-label">{t('speakers.shadow')}</span>
                           {renderNumberInput(speaker.style?.shadowSize ?? 1, (value) => updateSpeakerStyle(key, 'shadowSize', value), { min: 0, max: 64, className: `w-full border rounded px-2 py-1 text-xs focus:outline-none ${inputClass}`, style: inputSurfaceStyle })}
                          </div>
                        </div>
-                     </div>
-                    </div>
+                    </div>, speakerLocked)}
 
                   </div>
                   );
@@ -3484,145 +3481,11 @@ export const SettingsPanel = memo(function SettingsPanel({
             {(() => {
               const annotation = config.speakers.ANNOTATION;
               return (
-                <div className="p-4 rounded-xl border space-y-4 shadow-sm" style={{ backgroundColor: uiTheme.cardBg, borderColor: uiTheme.border, boxShadow: `0 6px 18px ${uiTheme.shadow}` }}>
-                  <div className="space-y-2">
-                    <label className="flex items-center gap-2 text-sm font-medium border-b pb-1" style={{ borderColor: uiTheme.border, color: uiTheme.text }}>
-                      <Box size={14} /> {t('annotation.title')}
-                    </label>
-                    <div className="flex justify-between items-center pt-1 gap-2">
-                      <div className="flex-1 flex items-center gap-1">
-                        <select
-                          value={annotation.preset || ""}
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            if (val) warnRelativePresetAvatar(normalizePresetPayload(annotationPresets[val]));
-                            updateSpeaker('ANNOTATION', (currentSpeaker) => {
-                              const nextSpeaker = { ...currentSpeaker, style: { ...(currentSpeaker.style || {}) } };
-                              if (val) {
-                                const presetData = normalizePresetPayload(annotationPresets[val]);
-                                if (presetData?.style) {
-                                  nextSpeaker.style = { ...nextSpeaker.style, ...presetData.style };
-                                }
-                                if (presetData?.side) {
-                                  nextSpeaker.side = presetData.side;
-                                }
-                              }
-                              nextSpeaker.preset = val;
-                              return nextSpeaker;
-                            }, { preservePreset: true });
-                          }}
-                          className={`flex-1 border rounded px-1 py-1 text-xs focus:outline-none w-full ${inputClass}`}
-                          style={inputSurfaceStyle}
-                        >
-                          <option value="">{annotation.preset ? t('speakers.custom') : t('speakers.applyPreset')}</option>
-                          {Object.keys(annotationPresets).map((p) => (
-                            <option key={p} value={p}>{p}</option>
-                          ))}
-                        </select>
-                        {annotation.preset && annotationPresets[annotation.preset] && (
-                          <button
-                            onClick={() => {
-                              if (window.confirm(t('speakers.deletePresetConfirm', { name: annotation.preset }))) {
-                                handleRemovePreset(annotation.preset, 'annotation');
-                              }
-                            }}
-                            className="p-1 rounded text-red-500 hover:bg-red-500/10 transition-colors shrink-0"
-                            title={t('speakers.deletePreset')}
-                          >
-                            <Trash2 size={14} />
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                    <div className="mt-1 flex gap-1.5 justify-end">
-                      <button
-                        onClick={() => {
-                          if (annotation.preset) {
-                            saveNamedPreset(annotation.preset, annotation, 'annotation');
-                            return;
-                          }
-
-                          setPresetPromptKey('ANNOTATION');
-                          setPresetPromptMode('save');
-                          setPresetNameInput('annotation preset');
-                        }}
-                        className="text-xs px-2 py-1 rounded transition-colors"
-                        style={{ backgroundColor: uiTheme.panelBgSubtle, color: uiTheme.text }}
-                      >
-                        {annotation.preset ? t('speakers.updatePreset') : t('speakers.savePreset')}
-                      </button>
-                      {annotation.preset && (
-                        <button
-                          onClick={() => {
-                            setPresetPromptKey('ANNOTATION');
-                            setPresetPromptMode('save');
-                            setPresetNameInput(`${annotation.preset} copy`);
-                          }}
-                          className="text-xs px-2 py-1 rounded transition-colors"
-                          style={{ backgroundColor: uiTheme.panelBgSubtle, color: uiTheme.text }}
-                        >
-                          {t('speakers.saveAsPreset')}
-                        </button>
-                      )}
-                      {annotation.preset && (
-                        <button
-                          onClick={() => {
-                            setPresetPromptKey('ANNOTATION');
-                            setPresetPromptMode('rename');
-                            setPresetNameInput(annotation.preset || '');
-                          }}
-                          className="text-xs px-2 py-1 rounded transition-colors"
-                          style={{ backgroundColor: uiTheme.panelBgSubtle, color: uiTheme.text }}
-                        >
-                          {t('speakers.renamePreset')}
-                        </button>
-                      )}
-                    </div>
-                    {presetPromptKey === 'ANNOTATION' && (
-                      <div className="mt-2 p-2 rounded border flex gap-2 items-center" style={{ backgroundColor: uiTheme.panelBgSubtle, borderColor: uiTheme.border }}>
-                        <input
-                          type="text"
-                          value={presetNameInput}
-                            onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setPresetPromptKey(null); } }}
-                          onChange={(e) => setPresetNameInput(e.target.value)}
-                          placeholder={t('speakers.presetName')}
-                          className="flex-1 text-xs px-2 py-1 rounded focus:outline-none"
-                          style={{ backgroundColor: uiTheme.inputBg, color: uiTheme.text }}
-                          autoFocus
-                        />
-                        <button
-                          onClick={() => {
-                            if (!saveNamedPreset(presetNameInput.trim(), annotation, 'annotation', presetPromptMode === 'rename' ? annotation.preset : undefined)) return;
-                              setPresetPromptKey(null);
-                            setPresetPromptMode('save');
-                          }}
-                          className="h-7 w-7 rounded text-white inline-flex items-center justify-center"
-                          style={{ backgroundColor: secondaryThemeColor }}
-                          title={t('common.confirm')}
-                        >
-                          <Check size={14} />
-                        </button>
-                        <button
-                          onClick={() => {
-                            setPresetPromptKey(null);
-                            setPresetPromptMode('save');
-                          }}
-                          className="h-7 w-7 rounded inline-flex items-center justify-center"
-                          style={{ backgroundColor: uiTheme.panelBgSubtle, color: uiTheme.text }}
-                          title={t('common.cancel')}
-                        >
-                          <X size={14} />
-                        </button>
-                        </div>
-                      )}
-                    <hr style={{ borderColor: uiTheme.border }} />
-
-                    {/* Position */}
-                    <div className="space-y-2">
-                      <span className="text-xs font-semibold flex items-center gap-1 opacity-80"><ArrowLeftRight size={12} /> {t('style.position')}</span>
+                <div className="space-y-2">
+                    {renderSection('annotation-position', <div className="space-y-2">
                       <div className="grid grid-cols-2 gap-3">
                       <div className="space-y-1">
-                        <span className="text-[0.625rem] uppercase tracking-wider opacity-70">{t('annotation.position')}</span>
+                        <span className="setting-label">{t('annotation.position')}</span>
                         <select
                           value={annotation.style?.annotationPosition || 'bottom'}
                           onChange={(e) => updateSpeakerStyle('ANNOTATION', 'annotationPosition', e.target.value)}
@@ -3634,7 +3497,7 @@ export const SettingsPanel = memo(function SettingsPanel({
                         </select>
                       </div>
                       <div className="space-y-1">
-                        <span className="text-[0.625rem] uppercase tracking-wider opacity-70">{t('annotation.align')}</span>
+                        <span className="setting-label">{t('annotation.align')}</span>
                         <select
                           value={annotation.style?.annotationAlign || 'center'}
                           onChange={(e) => updateSpeakerStyle('ANNOTATION', 'annotationAlign', e.target.value)}
@@ -3646,8 +3509,8 @@ export const SettingsPanel = memo(function SettingsPanel({
                           <option value="right">{t('annotation.align.right')}</option>
                         </select>
                       </div>
-                      <div className="space-y-1">
-                        <span className="text-[0.625rem] uppercase tracking-wider opacity-70">{t('annotation.textAlign')}</span>
+                      <div className="col-span-full space-y-1">
+                        <span className="setting-label">{t('annotation.textAlign')}</span>
                         <select
                           value={annotation.style?.annotationTextAlign || 'center'}
                           onChange={(e) => updateSpeakerStyle('ANNOTATION', 'annotationTextAlign', e.target.value)}
@@ -3659,39 +3522,23 @@ export const SettingsPanel = memo(function SettingsPanel({
                           <option value="right">{t('annotation.textAlign.right')}</option>
                         </select>
                       </div>
-                      <div className="space-y-1">
-                        <span className="text-[0.625rem] uppercase tracking-wider opacity-70">{t('annotation.followGlobalPadding')}</span>
-                        <button
-                          type="button"
-                          onClick={() => updateSpeakerStyle('ANNOTATION', 'annotationFollowGlobalPadding', !(annotation.style?.annotationFollowGlobalPadding !== false))}
-                          className="w-full flex items-center rounded-md border px-2 py-1.5 text-xs transition-colors"
-                          style={{
-                            backgroundColor: (annotation.style?.annotationFollowGlobalPadding !== false) ? `${secondaryThemeColor}14` : uiTheme.panelBgSubtle,
-                            borderColor: (annotation.style?.annotationFollowGlobalPadding !== false) ? `${secondaryThemeColor}55` : uiTheme.border,
-                          }}
-                        >
-                          {(annotation.style?.annotationFollowGlobalPadding !== false) ? t('common.enabled') : t('common.disabled')}
-                        </button>
-                      </div>
+                      {renderToggleButton(t('annotation.followGlobalPadding'), annotation.style?.annotationFollowGlobalPadding !== false,
+                        next => updateSpeakerStyle('ANNOTATION', 'annotationFollowGlobalPadding', next))}
                     </div>
-                    </div>
+                    </div>)}
 
-                    <hr style={{ borderColor: uiTheme.border }} />
-
-                    {/* Typography */}
-                    <div className="space-y-2">
-                      <span className="text-xs font-semibold flex items-center gap-1 opacity-80"><Type size={12} /> {t('speakers.typography')}</span>
+                    {renderSection('annotation-typography', <div className="space-y-2">
                       <div className="space-y-1">
-                        <span className="text-[0.625rem] uppercase tracking-wider opacity-70">{t('speakers.font')}</span>
+                        <span className="setting-label">{t('speakers.font')}</span>
                         {renderFontFamilyFields(annotation.style?.fontFamily, (value) => updateSpeakerStyle('ANNOTATION', 'fontFamily', value))}
                       </div>
                       <div className="grid grid-cols-2 gap-3">
                       <div className="space-y-1">
-                        <span className="text-[0.625rem] uppercase tracking-wider opacity-70">{t('speakers.fontSize')}</span>
+                        <span className="setting-label">{t('speakers.fontSize')}</span>
                         {renderNumberInput(annotation.style?.fontSize ?? 24, (value) => updateSpeakerStyle('ANNOTATION', 'fontSize', value), { className: `w-full border rounded px-2 py-1.5 text-xs focus:outline-none ${inputClass}`, style: inputSurfaceStyle })}
                       </div>
                       <div className="space-y-1">
-                        <span className="text-[0.625rem] uppercase tracking-wider opacity-70">{t('speakers.fontWeight')}</span>
+                        <span className="setting-label">{t('speakers.fontWeight')}</span>
                         <select
                           value={annotation.style?.fontWeight || 'normal'}
                           onChange={(e) => updateSpeakerStyle('ANNOTATION', 'fontWeight', e.target.value)}
@@ -3710,16 +3557,12 @@ export const SettingsPanel = memo(function SettingsPanel({
                         </select>
                       </div>
                     </div>
-                    </div>
+                    </div>)}
 
-                    <hr style={{ borderColor: uiTheme.border }} />
-
-                    {/* Animation */}
-                    <div className="space-y-2">
-                      <span className="text-xs font-semibold flex items-center gap-1 opacity-80">{t('project.animationStyle')}</span>
+                    {renderSection('annotation-animation', <div className="space-y-2">
                       <div className="grid grid-cols-2 gap-3">
                       <div className="space-y-1">
-                        <span className="text-[0.625rem] uppercase tracking-wider opacity-70">{t('project.animationStyle')}</span>
+                        <span className="setting-label">{t('project.animationStyle')}</span>
                         <select
                           value={annotation.style?.animationStyle || 'rise'}
                           onChange={(e) => updateSpeakerStyle('ANNOTATION', 'animationStyle', e.target.value)}
@@ -3735,67 +3578,62 @@ export const SettingsPanel = memo(function SettingsPanel({
                         </select>
                       </div>
                       <div className="space-y-1">
-                        <span className="text-[0.625rem] uppercase tracking-wider opacity-70">{t('speakers.shadow')}</span>
+                        <span className="setting-label">{t('speakers.shadow')}</span>
                         {renderNumberInput(annotation.style?.shadowSize ?? 1, (value) => updateSpeakerStyle('ANNOTATION', 'shadowSize', value), { className: `w-full border rounded px-2 py-1.5 text-xs focus:outline-none ${inputClass}`, style: inputSurfaceStyle })}
                       </div>
                     </div>
-                    </div>
+                    </div>)}
 
-                    <hr style={{ borderColor: uiTheme.border }} />
-
-                    {/* Bubble Style */}
-                    <div className="space-y-2">
-                      <span className="text-xs font-semibold flex items-center gap-1 opacity-80"><Box size={12} /> {t('style.bubbleStyle')}</span>
+                    {renderSection('annotation-bubble', <div className="space-y-2">
                       <div className="grid grid-cols-2 gap-3">
                       <div className="space-y-1">
-                        <span className="text-[0.625rem] uppercase tracking-wider font-mono">{t('style.backgroundColor')}</span>
+                        <span className="setting-label">{t('style.backgroundColor')}</span>
                         {renderColorInput(annotation.style?.bgColor || '#111827', (value) => updateSpeakerStyle('ANNOTATION', 'bgColor', value))}
                       </div>
                       <div className="space-y-1">
-                        <span className="text-[0.625rem] uppercase tracking-wider font-mono">{t('style.textColor')}</span>
+                        <span className="setting-label">{t('style.textColor')}</span>
                         {renderColorInput(annotation.style?.textColor || '#FFFFFF', (value) => updateSpeakerStyle('ANNOTATION', 'textColor', value))}
                       </div>
                       </div>
                       <div className="grid grid-cols-2 gap-3">
                       <div className="space-y-1">
-                        <span className="text-[0.625rem] uppercase tracking-wider opacity-70">{t('speakers.paddingX')}</span>
+                        <span className="setting-label">{t('speakers.paddingX')}</span>
                         {renderNumberInput(annotation.style?.paddingX ?? 24, (value) => updateSpeakerStyle('ANNOTATION', 'paddingX', value), { className: `w-full border rounded px-2 py-1.5 text-xs focus:outline-none ${inputClass}`, style: inputSurfaceStyle })}
                       </div>
                       <div className="space-y-1">
-                        <span className="text-[0.625rem] uppercase tracking-wider opacity-70">{t('speakers.paddingY')}</span>
+                        <span className="setting-label">{t('speakers.paddingY')}</span>
                         {renderNumberInput(annotation.style?.paddingY ?? 12, (value) => updateSpeakerStyle('ANNOTATION', 'paddingY', value), { className: `w-full border rounded px-2 py-1.5 text-xs focus:outline-none ${inputClass}`, style: inputSurfaceStyle })}
                       </div>
                     </div>
                       <div className="grid grid-cols-2 gap-3">
                       <div className="space-y-1">
-                        <span className="text-[0.625rem] uppercase tracking-wider opacity-70">{t('annotation.marginX')}</span>
+                        <span className="setting-label">{t('annotation.marginX')}</span>
                         {renderNumberInput(annotation.style?.annotationMarginX ?? 0, (value) => updateSpeakerStyle('ANNOTATION', 'annotationMarginX', Math.max(0, value)), { className: `w-full border rounded px-2 py-1.5 text-xs focus:outline-none ${inputClass}`, style: inputSurfaceStyle })}
                       </div>
                       <div className="space-y-1">
-                        <span className="text-[0.625rem] uppercase tracking-wider opacity-70">{t('speakers.margin')}</span>
+                        <span className="setting-label">{t('speakers.margin')}</span>
                         {renderNumberInput(annotation.style?.margin ?? 12, (value) => updateSpeakerStyle('ANNOTATION', 'margin', value), { className: `w-full border rounded px-2 py-1.5 text-xs focus:outline-none ${inputClass}`, style: inputSurfaceStyle })}
                       </div>
                     </div>
                       <div className="grid grid-cols-2 gap-3">
                       <div className="space-y-1">
-                        <span className="text-[0.625rem] uppercase tracking-wider opacity-70">{t('annotation.roundness')}</span>
+                        <span className="setting-label">{t('annotation.roundness')}</span>
                         {renderNumberInput(annotation.style?.annotationBorderRadius ?? 28, (value) => updateSpeakerStyle('ANNOTATION', 'annotationBorderRadius', value), { className: `w-full border rounded px-2 py-1.5 text-xs focus:outline-none ${inputClass}`, style: inputSurfaceStyle })}
                       </div>
                       <div className="space-y-1">
-                        <span className="text-[0.625rem] uppercase tracking-wider opacity-70">{t('speakers.opacity')}</span>
+                        <span className="setting-label">{t('speakers.opacity')}</span>
                         {renderNumberInput(annotation.style?.opacity ?? 0.9, (value) => updateSpeakerStyle('ANNOTATION', 'opacity', value), { min: 0, max: 1, step: 0.05, className: `w-full border rounded px-2 py-1.5 text-xs focus:outline-none ${inputClass}`, style: inputSurfaceStyle })}
                       </div>
                     </div>
-                      <div className="grid grid-cols-2 gap-3">
+                      <div className="space-y-2">
                         {renderToggleButton(t('speakers.bubbleShadow'), annotation.style?.bubbleShadow !== false, (next) => updateSpeakerStyle('ANNOTATION', 'bubbleShadow', next), 'annotation-bubble-shadow')}
                         {renderToggleButton(t('speakers.textShadow'), annotation.style?.textShadow !== false, (next) => updateSpeakerStyle('ANNOTATION', 'textShadow', next), 'annotation-text-shadow')}
                       </div>
                       <div className="space-y-1">
-                        <span className="text-[0.625rem] uppercase tracking-wider opacity-70">{t('annotation.maxWidth')}</span>
+                        <span className="setting-label">{t('annotation.maxWidth')}</span>
                         {renderNumberInput(annotation.style?.maxWidth ?? 720, (value) => updateSpeakerStyle('ANNOTATION', 'maxWidth', value), { className: `w-full border rounded px-2 py-1.5 text-xs focus:outline-none ${inputClass}`, style: inputSurfaceStyle })}
                       </div>
-                    </div>
-                  </div>
+                    </div>)}
                 </div>
               );
             })()}

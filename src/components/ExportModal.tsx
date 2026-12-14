@@ -1,7 +1,7 @@
 import { Dialog } from './ui/Dialog';
 import { parseTimeInput as parseFlexibleTime, correctTimeEndpoint } from '../utils/timeInput';
 import { memo, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { Download, FolderOpen, Sparkles, Timer, Trash2, X } from 'lucide-react';
+import { ArrowLeftRight, Check, Download, FolderOpen, Sparkles, Timer, Trash2, X } from 'lucide-react';
 import { translate, type Language } from '../i18n';
 import { createThemeTokens, rgba } from '../theme';
 import { Tooltip } from './ui/Tooltip';
@@ -359,6 +359,12 @@ export const ExportModal = memo(function ExportModal({
 }: ExportModalProps) {
   const t = (key: string, vars?: Record<string, string | number>) => translate(language, key, vars);
   const uiTheme = createThemeTokens(themeColor, isDarkMode);
+  const primaryInk = `color-mix(in srgb, ${themeColor}, ${uiTheme.text} ${isDarkMode ? 65 : 40}%)`;
+  const primaryActionStyle = {
+    color: primaryInk,
+    backgroundColor: rgba(themeColor, isDarkMode ? 0.22 : 0.09),
+    borderColor: `color-mix(in srgb, ${primaryInk} 45%, transparent)`,
+  };
   const [rangeMessage, setRangeMessage] = useState('');
   const rangeMessageId = useId();
   const [startInput, setStartInput] = useState(formatTime(rangeStart));
@@ -486,7 +492,7 @@ export const ExportModal = memo(function ExportModal({
                     {t('export.rangeSourceTimes', { subtitle: formatTime(Math.max(0, subtitleEndTime)), audio: formatTime(Math.max(0, audioEndTime)) })}
                   </div>
                 </div>
-                <div className="rounded-full px-3 py-1 text-xs font-medium" style={{ backgroundColor: rgba(themeColor, isDarkMode ? 0.18 : 0.09), color: themeColor }}>
+                <div className="rounded-full px-3 py-1 text-xs font-medium" style={primaryActionStyle}>
                   {t('export.rangeDuration', { duration: formatTime(exportSpan) })}
                 </div>
               </div>
@@ -494,14 +500,14 @@ export const ExportModal = memo(function ExportModal({
               <div className="grid gap-3 md:grid-cols-2">
                  <div className="rounded-2xl border p-3" style={{ borderColor: rgba(themeColor, 0.18), backgroundColor: rgba(themeColor, isDarkMode ? 0.08 : 0.05) }}>
                    <div className="mb-2 flex items-center justify-between gap-2">
-                     <span className="text-xs font-semibold uppercase tracking-[0.18em]" style={{ color: themeColor }}>{t('export.start')}</span>
+                     <span className="text-xs font-semibold uppercase tracking-[0.18em]" style={{ color: primaryInk }}>{t('export.start')}</span>
                        <div className="flex flex-nowrap gap-1">
                         <button
                           type="button"
                           onClick={() => onRangeChange({ start: defaultRangeStart })}
                           disabled={isExporting}
-                          className="cursor-pointer rounded-full px-2.5 py-1 text-[0.6875rem] font-medium disabled:cursor-not-allowed disabled:opacity-50"
-                          style={{ backgroundColor: rgba(themeColor, 0.12), color: themeColor }}
+                          className="cursor-pointer rounded-full border px-2.5 py-1 text-[0.6875rem] font-medium disabled:cursor-not-allowed disabled:opacity-50"
+                          style={primaryActionStyle}
                           title={t('export.useEarliest')}
                         >
                           {t('export.useEarliest')}
@@ -728,8 +734,8 @@ export const ExportModal = memo(function ExportModal({
                           type="button"
                           disabled={isExporting || !onCopyRemoteAssetsToProject}
                           onClick={() => void onCopyRemoteAssetsToProject?.()}
-                          className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs border disabled:opacity-50"
-                          style={{ borderColor: `${themeColor}55`, color: themeColor, backgroundColor: `${themeColor}12` }}
+                          className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs border disabled:opacity-60 disabled:cursor-not-allowed"
+                          style={primaryActionStyle}
                         >
                           <FolderOpen size={12} />
                           {t('global.copyRemoteAssetsToProject')}
@@ -770,11 +776,12 @@ export const ExportModal = memo(function ExportModal({
                  disabled={isExporting}
                  className="inline-flex shrink-0 whitespace-nowrap items-center gap-2 rounded-full px-3 py-1.5 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50"
                  style={{
-                   backgroundColor: rgba(themeColor, isDarkMode ? 0.18 : 0.09),
-                   color: themeColor,
-                   border: `1px solid ${rgba(themeColor, isDarkMode ? 0.24 : 0.18)}`,
+                   backgroundColor: rgba(secondaryThemeColor, isDarkMode ? 0.18 : 0.09),
+                   color: uiTheme.text,
+                   border: `1px solid ${rgba(uiTheme.text, 0.32)}`,
                  }}
                >
+                 <ArrowLeftRight size={14} aria-hidden="true" />
                  {filenameEditorMode === 'advanced' ? t('export.filenameModeAdvanced') : t('export.filenameModeSimple')}
                </button>
              </div>
@@ -793,11 +800,12 @@ export const ExportModal = memo(function ExportModal({
                             disabled={isExporting}
                             className="relative w-full rounded-xl px-3 py-2.5 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50"
                             style={{
-                              backgroundColor: filenameTemplate === template ? rgba(themeColor, 0.18) : rgba(secondaryThemeColor, isDarkMode ? 0.08 : 0.04),
-                              color: filenameTemplate === template ? themeColor : uiTheme.text,
-                              border: `1px solid ${filenameTemplate === template ? rgba(themeColor, 0.24) : uiTheme.border}`
+                              backgroundColor: filenameTemplate === template ? rgba(secondaryThemeColor, 0.2) : uiTheme.inputBg,
+                              color: uiTheme.text,
+                              border: `1px solid ${filenameTemplate === template ? rgba(uiTheme.text, 0.55) : uiTheme.border}`
                             }}
                           >
+                            {filenameTemplate === template && <Check aria-hidden="true" size={14} className="mr-1 inline-block" />}
                             {t(`export.filenameTemplate${template.charAt(0).toUpperCase()}${template.slice(1)}`)}
                           </button>
                         );
@@ -857,7 +865,7 @@ export const ExportModal = memo(function ExportModal({
                             }}
                             disabled={isExporting}
                             className="rounded-full px-2.5 py-1 text-[0.6875rem] font-mono transition-colors disabled:cursor-not-allowed disabled:opacity-50"
-                            style={{ backgroundColor: rgba(themeColor, isDarkMode ? 0.16 : 0.08), color: themeColor, border: `1px solid ${rgba(themeColor, 0.2)}` }}
+                            style={{ backgroundColor: rgba(secondaryThemeColor, isDarkMode ? 0.16 : 0.08), color: uiTheme.text, border: `1px solid ${uiTheme.border}` }}
                           >
                             {token}
                           </button>

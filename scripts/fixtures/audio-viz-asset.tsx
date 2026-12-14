@@ -248,10 +248,11 @@ export async function startAudioVizEditorTest() {
 
   const cornerXs = () => [...document.querySelectorAll<SVGRectElement>('svg[aria-label="Viz"] rect')].map((rect) => rect.getAttribute('x')).join(',');
   const spectrumXs = cornerXs();
-  click(document.querySelector<HTMLButtonElement>(`button[title="${t('menu.settings')}"]`));
+  click(document.querySelector<HTMLButtonElement>(`button[aria-label="${t('stylePanel.toggle')}"]`));
   await settle();
   click(button(t('tab.assets')));
   await settle();
+  for (const header of document.querySelectorAll<HTMLButtonElement>('[data-section] > button[aria-expanded="false"]')) { click(header); await settle(); }
 
   const panel = readPanel();
   if (!panel.mode || !panel.bars || !panel.corners) throw new Error('The asset panel must expose the audio visualization fields');
@@ -493,6 +494,7 @@ export async function runSpeakerToggleTest() {
 
   click(button(t('tab.speakers')));
   await settle();
+  for (const header of document.querySelectorAll<HTMLButtonElement>('[data-section] > button[aria-expanded="false"]')) { click(header); await settle(); }
   const avatar = toggle('speaker-show-avatar');
   if (!avatar || avatar.getAttribute('aria-pressed') !== 'true') throw new Error('Show avatar must be an on/off button');
   if (avatar.textContent?.trim() !== t('common.enabled')) throw new Error(`The avatar toggle must read Enabled, got "${avatar.textContent?.trim()}"`);
@@ -530,6 +532,7 @@ export async function runSpeakerToggleTest() {
 
   click(button(t('tab.annotation')));
   await settle();
+  for (const header of document.querySelectorAll<HTMLButtonElement>('[data-section] > button[aria-expanded="false"]')) { click(header); await settle(); }
   const annotationText = toggle('annotation-text-shadow');
   const annotationBubble = toggle('annotation-bubble-shadow');
   if (!annotationText || !annotationBubble) throw new Error('Annotation shadow controls must be buttons');
@@ -585,7 +588,7 @@ export async function runAudioVizInsertionResponsivenessTest() {
   importAudio(audio.buffer, 'synthetic-episode.wav');
   await waitFor(() => (document.querySelector('audio')?.duration ?? 0) > 290, 'The synthetic episode must load');
   await settle(24);
-  click(document.querySelector<HTMLButtonElement>(`button[title="${t('menu.settings')}"]`));
+  click(document.querySelector<HTMLButtonElement>(`button[aria-label="${t('stylePanel.toggle')}"]`));
   await settle();
   click(button(t('tab.assets')));
   await settle();

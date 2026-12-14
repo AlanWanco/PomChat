@@ -3,7 +3,7 @@ import { Dialog } from './ui/Dialog';
 import { hasOpenDialog } from '../utils/dialogStack';
 import { TimeInput } from './ui/TimeInput';
 import { parseTimeInput } from '../utils/timeInput';
-import { FileText, Clock, MousePointer2, Check, Trash2, Search, ChevronUp, ChevronDown, X, List, CheckSquare, Square, Eye, EyeOff, Eraser, LocateFixed } from 'lucide-react';
+import { FileText, Clock, MousePointer2, Check, Trash2, Search, ChevronUp, ChevronDown, X, List, CheckSquare, Square, Eye, EyeOff, Eraser, LocateFixed, Copy, ClipboardCopy, Pencil, UserRoundCheck, UserRoundPen, Images, Timer } from 'lucide-react';
 import { memo, useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import type { SubtitleItem } from '../hooks/useAssSubtitle';
@@ -42,24 +42,115 @@ interface SubtitlePanelProps {
   showToast?: (message: string, type?: ToastType) => void;
 }
 
+type RgbColor = { r: number; g: number; b: number };
+
+const parseColorToRgba = (value: string): (RgbColor & { a: number }) | null => {
+  const trimmed = value.trim();
+  if (/^#[0-9a-f]{3}$/i.test(trimmed)) {
+    const r = Number.parseInt(trimmed[1] + trimmed[1], 16);
+    const g = Number.parseInt(trimmed[2] + trimmed[2], 16);
+    const b = Number.parseInt(trimmed[3] + trimmed[3], 16);
+    return { r, g, b, a: 1 };
+  }
+  if (/^#[0-9a-f]{6}$/i.test(trimmed)) {
+    const r = Number.parseInt(trimmed.slice(1, 3), 16);
+    const g = Number.parseInt(trimmed.slice(3, 5), 16);
+    const b = Number.parseInt(trimmed.slice(5, 7), 16);
+    return { r, g, b, a: 1 };
+  }
+  if (/^#[0-9a-f]{8}$/i.test(trimmed)) {
+    const r = Number.parseInt(trimmed.slice(1, 3), 16);
+    const g = Number.parseInt(trimmed.slice(3, 5), 16);
+    const b = Number.parseInt(trimmed.slice(5, 7), 16);
+    const a = Number.parseInt(trimmed.slice(7, 9), 16) / 255;
+    return { r, g, b, a };
+  }
+  const match = trimmed.match(/^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)$/i);
+  if (match) {
+    return {
+      r: Math.min(255, Math.max(0, Number(match[1]))),
+      g: Math.min(255, Math.max(0, Number(match[2]))),
+      b: Math.min(255, Math.max(0, Number(match[3]))),
+      a: match[4] !== undefined ? Math.min(1, Math.max(0, Number(match[4]))) : 1,
+    };
+  }
+  return null;
+};
+
+const getRelativeLuminance = ({ r, g, b }: RgbColor) => {
+  const toLinear = (c: number) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * toLinear(r) + 0.7152 * toLinear(g) + 0.0722 * toLinear(b);
+};
+
+const getContrastRatio = (a: RgbColor, b: RgbColor) => {
+  const l1 = getRelativeLuminance(a);
+  const l2 = getRelativeLuminance(b);
+  return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+};
+
+const blendRgb = (fg: RgbColor, alpha: number, bg: RgbColor): RgbColor => ({
+  r: Math.round(fg.r * alpha + bg.r * (1 - alpha)),
+  g: Math.round(fg.g * alpha + bg.g * (1 - alpha)),
+  b: Math.round(fg.b * alpha + bg.b * (1 - alpha)),
+});
+
 const colorWithOpacity = (value: string, opacity: number) => {
+  const clamped = Math.min(1, Math.max(0, opacity));
   if (/^#[0-9a-f]{3,6}$/i.test(value)) {
-    return rgba(value, Math.min(1, Math.max(0, opacity)));
+    return rgba(value, clamped);
+  }
+  const parsed = parseColorToRgba(value);
+  if (parsed) {
+    return `rgba(${parsed.r}, ${parsed.g}, ${parsed.b}, ${Number((parsed.a * clamped).toFixed(3))})`;
   }
   return value;
 };
 
-const getSpeakerIndicatorStyle = (speaker: SharedChatSpeaker | undefined) => {
+const getSpeakerIndicatorStyle = (speaker: SharedChatSpeaker | undefined, isDarkMode: boolean) => {
   const style = speaker?.style || {};
-  const backgroundColor = style.bgColor || (speaker?.type === 'annotation' ? '#111827' : '#2563eb');
+  const rawBgColor = style.bgColor || (speaker?.type === 'annotation' ? '#111827' : '#2563eb');
+  const rawTextColor = style.textColor || '#ffffff';
   const borderColor = style.borderColor || '#ffffff';
-  const backgroundOpacity = 0.4;
-  const borderOpacity = speaker?.type === 'annotation' ? 0.333 : 0.45;
+  const borderOpacity = speaker?.type === 'annotation' ? 0.38 : 0.48;
   const shadowSize = Math.max(0, Number(style.shadowSize ?? 1));
 
+  const surfaceRgb: RgbColor = isDarkMode ? { r: 22, g: 27, b: 34 } : { r: 248, g: 250, b: 252 };
+  const bgParsed = parseColorToRgba(rawBgColor);
+  const textParsed = parseColorToRgba(rawTextColor);
+
+  let resolvedBg = colorWithOpacity(rawBgColor, 0.45);
+  if (bgParsed && textParsed) {
+    const effectiveBgAlpha = Math.max(0.45, Math.min(0.95, bgParsed.a));
+    const candidates = [0.45, 0.64, 0.8, 0.92, effectiveBgAlpha];
+    let chosenAlpha: number | null = null;
+    for (const alpha of candidates) {
+      const perceived = blendRgb(bgParsed, alpha, surfaceRgb);
+      if (getContrastRatio(textParsed, perceived) >= 4.5) {
+        chosenAlpha = alpha;
+        break;
+      }
+    }
+    if (chosenAlpha !== null) {
+      resolvedBg = `rgba(${bgParsed.r}, ${bgParsed.g}, ${bgParsed.b}, ${Number(chosenAlpha.toFixed(2))})`;
+    } else {
+      // Dark text on translucent/dark surface or light text on translucent/light surface:
+      // mix a contrasting neutral backing while keeping the speaker's hue recognizable.
+      const textLum = getRelativeLuminance(textParsed);
+      const backingRgb: RgbColor = textLum < 0.45
+        ? { r: 241, g: 245, b: 249 }
+        : { r: 15, g: 23, b: 42 };
+      const tintWeight = Math.min(0.45, Math.max(0.18, bgParsed.a * 0.45));
+      const adapted = blendRgb(bgParsed, tintWeight, backingRgb);
+      resolvedBg = `rgba(${adapted.r}, ${adapted.g}, ${adapted.b}, ${isDarkMode ? 0.9 : 0.88})`;
+    }
+  }
+
   return {
-    backgroundColor: colorWithOpacity(backgroundColor, backgroundOpacity),
-    color: style.textColor || '#ffffff',
+    backgroundColor: resolvedBg,
+    color: rawTextColor,
     border: `1px solid ${colorWithOpacity(borderColor, borderOpacity)}`,
     borderRadius: `${Math.max(3, Number(style.borderRadius ?? 28))}px`,
     boxShadow: style.bubbleShadow === false || shadowSize <= 0
@@ -73,6 +164,8 @@ const getSpeakerIndicatorStyle = (speaker: SharedChatSpeaker | undefined) => {
 export const SubtitlePanel = memo(function SubtitlePanel({ subtitles, speakers, currentTime, activeSubtitleId, activePlayingSubtitleIds, isDarkMode, language, themeColor, secondaryThemeColor, onSeek, onUpdateSubtitle, onDuplicateSubtitle, onDeleteSubtitle, onBulkDeleteSubtitles, onBulkUpdateSpeaker, onBulkUpdateVisibility, onCreateBubbleSnapshot, editingSub, setEditingSub, compactMode, onCompactModeChange, projectPath = null, projectAssetsCacheEnabled = false, showToast }: SubtitlePanelProps) {
   const t = (key: string, vars?: Record<string, string | number>) => translate(language, key, vars);
   const uiTheme = createThemeTokens(themeColor, isDarkMode);
+  const playbackColor = `color-mix(in srgb, ${secondaryThemeColor} 65%, ${uiTheme.text})`;
+  const playbackMarker = `inset 3px 0 0 ${playbackColor}`;
   const [inlineEditingId, setInlineEditingId] = useState<string | null>(null);
   const [focusedSubtitleId, setFocusedSubtitleId] = useState<string | null>(null);
   const [editForm, setEditForm] = useState<{ start: string; end: string; text: string; speakerId: string; visible: boolean; clearBubblesBefore: boolean }>({ start: '', end: '', text: '', speakerId: '', visible: true, clearBubblesBefore: false });
@@ -124,15 +217,14 @@ export const SubtitlePanel = memo(function SubtitlePanel({ subtitles, speakers, 
   const [modalSpeakerId, setModalSpeakerId] = useState('');
   const editTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const modalEditTextareaRef = useRef<HTMLTextAreaElement | null>(null);
-  const validSelectedSubtitleIds = useMemo(() => {
-    const validIdSet = new Set(subtitles.map((sub) => sub.id));
-    return selectedSubtitleIds.filter((id) => validIdSet.has(id));
-  }, [selectedSubtitleIds, subtitles]);
-  const selectedSubtitleIdSet = useMemo(() => new Set(validSelectedSubtitleIds), [validSelectedSubtitleIds]);
   const subtitleIndexMap = useMemo(
     () => new Map(subtitles.map((subtitle, index) => [subtitle.id, index + 1])),
     [subtitles]
   );
+  const validSelectedSubtitleIds = useMemo(() => {
+    return selectedSubtitleIds.filter((id) => subtitleIndexMap.has(id));
+  }, [selectedSubtitleIds, subtitleIndexMap]);
+  const selectedSubtitleIdSet = useMemo(() => new Set(validSelectedSubtitleIds), [validSelectedSubtitleIds]);
   const pendingSelectedSubtitleIds = useMemo(
     () => pendingBulkAction?.ids.filter((id) => subtitles.some((sub) => sub.id === id)) ?? [],
     [pendingBulkAction, subtitles]
@@ -164,6 +256,11 @@ export const SubtitlePanel = memo(function SubtitlePanel({ subtitles, speakers, 
     setShowSelectionSpeakerPicker(false);
     setShowBulkSpeakerPicker(false);
   }, []);
+  const toggleMultiSelectMode = () => {
+    if (multiSelectMode) resetMultiSelectState();
+    setMultiSelectMode(!multiSelectMode);
+  };
+  const allSelected = subtitles.length > 0 && validSelectedSubtitleIds.length === subtitles.length;
 
   useEffect(() => {
     if (!multiSelectMode) return;
@@ -297,6 +394,48 @@ export const SubtitlePanel = memo(function SubtitlePanel({ subtitles, speakers, 
   };
 
   const hoverClass = isDarkMode ? "hover:bg-gray-800" : "hover:bg-gray-100";
+
+  const selectionDrag = useRef<{ start: number; end: number; initial: ReadonlySet<string>; moved: boolean } | null>(null);
+  const suppressDragClick = useRef(false);
+  const beginSelectionDrag = (event: React.PointerEvent<HTMLDivElement>) => {
+    selectionDrag.current = null;
+    suppressDragClick.current = false;
+    if (event.pointerType !== 'mouse' || event.button !== 0 || event.shiftKey) return;
+    const target = event.target as Element;
+    if (target.closest('button:not([data-selection-toggle]), input, textarea, select, [contenteditable=true]')) return;
+    const row = target.closest<HTMLElement>('[data-subtitle-index]');
+    if (!row) return;
+    const start = Number(row.dataset.subtitleIndex);
+    selectionDrag.current = { start, end: start, initial: selectedSubtitleIdSet, moved: false };
+  };
+
+  const extendSelectionDrag = (event: React.PointerEvent<HTMLDivElement>) => {
+    const drag = selectionDrag.current;
+    if (!drag || event.buttons !== 1) return;
+    const row = (event.target as Element).closest<HTMLElement>('[data-subtitle-index]');
+    if (!row) return;
+    const end = Number(row.dataset.subtitleIndex);
+    if (end === drag.end) return;
+    drag.end = end;
+    drag.moved = true;
+    const next = new Set(drag.initial);
+    const remove = drag.initial.has(subtitles[drag.start].id);
+    for (let i = Math.min(drag.start, end); i <= Math.max(drag.start, end); i++) {
+      if (remove) next.delete(subtitles[i].id);
+      else next.add(subtitles[i].id);
+    }
+    setSelectedSubtitleIds(Array.from(next));
+    setLastSelectedSubtitleId(subtitles[end].id);
+  };
+
+  const finishSelectionDrag = () => {
+    // Expanding the toolbar mid-drag would move the rows under the pointer.
+    if (selectionDrag.current?.moved) {
+      suppressDragClick.current = true;
+      setMultiSelectMode(true);
+    }
+    selectionDrag.current = null;
+  };
 
   const toggleSelectedSubtitle = (subtitleId: string, extendRange = false) => {
     setSelectedSubtitleIds((prev) => {
@@ -656,6 +795,7 @@ export const SubtitlePanel = memo(function SubtitlePanel({ subtitles, speakers, 
       ? [
           {
             key: 'bulk-delete',
+            icon: Trash2,
             label: t('subtitle.contextBulkDelete', { count: contextMenu.selectedIds.length }),
             action: () => {
               setContextMenu(null);
@@ -664,6 +804,7 @@ export const SubtitlePanel = memo(function SubtitlePanel({ subtitles, speakers, 
           },
           {
             key: 'bulk-show',
+            icon: Eye,
             label: t('subtitle.contextBulkShow', { count: contextMenu.selectedIds.length }),
             action: () => {
               setContextMenu(null);
@@ -672,6 +813,7 @@ export const SubtitlePanel = memo(function SubtitlePanel({ subtitles, speakers, 
           },
           {
             key: 'bulk-hide',
+            icon: EyeOff,
             label: t('subtitle.contextBulkHide', { count: contextMenu.selectedIds.length }),
             action: () => {
               setContextMenu(null);
@@ -680,11 +822,13 @@ export const SubtitlePanel = memo(function SubtitlePanel({ subtitles, speakers, 
           },
           {
             key: 'bulk-speaker',
+            icon: UserRoundPen,
             label: t('subtitle.contextBulkChangeSpeaker', { count: contextMenu.selectedIds.length }),
             action: () => openBulkSpeakerModal(contextMenu.selectedIds),
           },
           {
             key: 'bulk-snapshot',
+            icon: Images,
             label: t('subtitle.contextBulkSnapshot', { count: contextMenu.selectedIds.length }),
             action: () => {
               setContextMenu(null);
@@ -693,19 +837,30 @@ export const SubtitlePanel = memo(function SubtitlePanel({ subtitles, speakers, 
           },
         ]
       : [
-          { key: 'duplicate', label: t('subtitle.contextDuplicate'), action: () => handleDuplicateSubtitle(contextMenu.subtitle) },
-          { key: 'delete', label: t('subtitle.contextDelete'), action: () => handleDeleteOne(contextMenu.subtitle) },
-          { key: 'edit', label: t('subtitle.contextEdit'), action: () => openEditModal(contextMenu.subtitle) },
-          { key: 'copy-text', label: t('subtitle.contextCopyText'), action: () => { void handleCopySubtitleText(contextMenu.subtitle); } },
-          { key: 'speaker', label: t('subtitle.contextChangeSpeaker'), action: () => openSpeakerModal(contextMenu.subtitle) },
-          { key: 'clear-bubbles', label: contextMenu.subtitle.clearBubblesBefore ? t('subtitle.clearBubblesBeforeActive') : t('subtitle.clearBubblesBefore'), action: () => { toggleClearBubblesBefore(contextMenu.subtitle); setContextMenu(null); } },
-          { key: 'duration', label: t('subtitle.contextAdjustDuration'), action: () => openDurationModal(contextMenu.subtitle) },
+          { key: 'duplicate', icon: Copy, label: t('subtitle.contextDuplicate'), action: () => handleDuplicateSubtitle(contextMenu.subtitle) },
+          { key: 'delete', icon: Trash2, label: t('subtitle.contextDelete'), action: () => handleDeleteOne(contextMenu.subtitle) },
+          { key: 'edit', icon: Pencil, label: t('subtitle.contextEdit'), action: () => openEditModal(contextMenu.subtitle) },
+          { key: 'copy-text', icon: ClipboardCopy, label: t('subtitle.contextCopyText'), action: () => { void handleCopySubtitleText(contextMenu.subtitle); } },
+          { key: 'speaker', icon: UserRoundPen, label: t('subtitle.contextChangeSpeaker'), action: () => openSpeakerModal(contextMenu.subtitle) },
+          { key: 'clear-bubbles', icon: Eraser, label: contextMenu.subtitle.clearBubblesBefore ? t('subtitle.clearBubblesBeforeActive') : t('subtitle.clearBubblesBefore'), action: () => { toggleClearBubblesBefore(contextMenu.subtitle); setContextMenu(null); } },
+          { key: 'duration', icon: Timer, label: t('subtitle.contextAdjustDuration'), action: () => openDurationModal(contextMenu.subtitle) },
         ]
     : [];
 
+  const toolTipProps = {
+    backgroundColor: isDarkMode ? 'rgba(17, 24, 39, 0.95)' : 'rgba(255, 255, 255, 0.96)',
+    borderColor: `${secondaryThemeColor}33`,
+    textColor: uiTheme.text,
+    width: 'max-content' as const,
+  };
+  const searchLabel = t('subtitle.search');
+  const modeLabel = t(compactMode ? 'subtitle.detailedMode' : 'subtitle.compactMode');
+  const selectLabel = t(multiSelectMode ? 'subtitle.multiSelectClose' : 'subtitle.multiSelectOpen');
+  const followLabel = t(autoFollow ? 'subtitle.autoFollowOn' : 'subtitle.autoFollowOff');
+
   return (
     <div className="h-full flex flex-col overflow-hidden relative" style={{ backgroundColor: uiTheme.panelBg, borderColor: uiTheme.border, color: uiTheme.textMuted }}>
-      <div className="p-4 border-b flex items-center justify-between shrink-0" style={{ backgroundColor: uiTheme.panelBgElevated, borderColor: uiTheme.border, color: uiTheme.text }}>
+      <div className="h-12 px-4 border-b flex items-center justify-between shrink-0" style={{ backgroundColor: uiTheme.panelBgElevated, borderColor: uiTheme.border, color: uiTheme.text }}>
         <h2 className="font-bold flex items-center gap-2 text-sm">
           <FileText size={16} />
           <span className="inline-flex items-center gap-1">
@@ -714,109 +869,24 @@ export const SubtitlePanel = memo(function SubtitlePanel({ subtitles, speakers, 
               <span className="inline-flex h-4 w-4 cursor-help items-center justify-center rounded-full border text-[0.625rem] font-semibold" style={{ borderColor: `${secondaryThemeColor}66`, color: secondaryThemeColor, backgroundColor: `${secondaryThemeColor}14` }}>?</span>
             </Tooltip>
           </span>
-          <button type="button" onClick={() => setSearchOpen((v) => !v)} title={t('subtitle.search')}>
-            <Search size={14} style={{ color: secondaryThemeColor }} />
-          </button>
-          <button
-            type="button"
-            onClick={() => onCompactModeChange(!compactMode)}
-            title={compactMode ? t('subtitle.detailedMode') : t('subtitle.compactMode')}
-          >
-            <List size={14} style={{ color: compactMode ? themeColor : secondaryThemeColor }} />
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              if (multiSelectMode) {
-                resetMultiSelectState();
-                setMultiSelectMode(false);
-                return;
-              }
-              setMultiSelectMode(true);
-            }}
-            title={multiSelectMode ? t('subtitle.multiSelectClose') : t('subtitle.multiSelectOpen')}
-          >
-            <CheckSquare size={14} style={{ color: multiSelectMode ? themeColor : secondaryThemeColor }} />
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              if (autoFollow) {
-                setAutoFollow(false);
-                return;
-              }
-              setAutoFollow(true);
-              if (activeSubId) {
-                scrollToSubtitle(activeSubId);
-              }
-            }}
-            title={autoFollow ? t('subtitle.autoFollowOn') : t('subtitle.autoFollowOff')}
-          >
-            <LocateFixed size={14} style={{ color: autoFollow ? secondaryThemeColor : themeColor, opacity: autoFollow ? 1 : 0.75 }} />
-          </button>
         </h2>
         <div className="text-xs opacity-60">{t('subtitle.count', { count: subtitles.length })}</div>
       </div>
-      {(searchOpen || multiSelectMode) && <div className="px-3 py-2 border-b flex flex-col gap-2 shrink-0" style={{ backgroundColor: uiTheme.panelBgSubtle, borderColor: uiTheme.border }}>
-        {searchOpen && <div className="flex items-center gap-2">
-        <input
-          value={searchQuery}
-          onChange={(e) => {
-            setSearchQuery(e.target.value);
-            setSearchIndex(0);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') {
-              e.preventDefault();
-              jumpToSearchMatch(e.shiftKey ? -1 : 1);
-            }
-          }}
-          placeholder={t('subtitle.searchPlaceholder')}
-          className="flex-1 px-2 py-1 rounded text-xs border focus:outline-none"
-          style={{ backgroundColor: uiTheme.inputBg, color: uiTheme.text, borderColor: `${secondaryThemeColor}44` }}
-        />
-        <button
-          type="button"
-          disabled={searchMatches.length === 0}
-          onClick={() => jumpToSearchMatch(-1)}
-          className="p-1 rounded border disabled:opacity-40"
-          style={{ borderColor: `${secondaryThemeColor}33`, color: secondaryThemeColor, backgroundColor: `${secondaryThemeColor}12` }}
-          title={t('subtitle.searchPrev')}
-        >
-          <ChevronUp size={14} />
-        </button>
-        <button
-          type="button"
-          disabled={searchMatches.length === 0}
-          onClick={() => jumpToSearchMatch(1)}
-          className="p-1 rounded border disabled:opacity-40"
-          style={{ borderColor: `${secondaryThemeColor}33`, color: secondaryThemeColor, backgroundColor: `${secondaryThemeColor}12` }}
-          title={t('subtitle.searchNext')}
-        >
-          <ChevronDown size={14} />
-        </button>
-        <div className="text-[0.625rem] font-mono min-w-[3rem] text-right" style={{ color: secondaryThemeColor }}>
-          {searchMatches.length > 0 ? t('subtitle.searchCount', { current: searchIndex + 1, total: searchMatches.length }) : '0/0'}
-        </div>
-        </div>}
-        {multiSelectMode && <div className="flex items-center gap-2 flex-wrap">
-          <button
-            type="button"
-            onClick={handleSelectAll}
-            className="px-2 py-1 rounded border text-[0.625rem]"
-            style={{ borderColor: `${secondaryThemeColor}33`, color: secondaryThemeColor, backgroundColor: `${secondaryThemeColor}12` }}
-          >
-            {t('common.selectAll')}
+      {multiSelectMode && <div className="px-3 py-2 border-b flex items-center gap-2 flex-wrap shrink-0" style={{ backgroundColor: uiTheme.panelBgSubtle, borderColor: uiTheme.border }}>
+          <button type="button" aria-label={selectLabel} title={selectLabel} onClick={toggleMultiSelectMode}
+            className="p-1 rounded hover:bg-current/10" style={{ color: secondaryThemeColor }}>
+            <X size={15} />
           </button>
           <button
             type="button"
-            onClick={handleClearSelection}
-            className="px-2 py-1 rounded border text-[0.625rem]"
+            onClick={allSelected ? handleClearSelection : handleSelectAll}
+            className="inline-flex items-center gap-1 px-2 py-1 rounded border text-[0.625rem]"
             style={{ borderColor: `${secondaryThemeColor}33`, color: secondaryThemeColor, backgroundColor: `${secondaryThemeColor}12` }}
           >
-            {t('common.selectNone')}
+            {allSelected ? <Square size={13} /> : <CheckSquare size={13} />}
+            {t(allSelected ? 'common.selectNone' : 'common.selectAll')}
           </button>
-          <div className="text-[0.625rem] font-mono min-w-[3.5rem]" style={{ color: secondaryThemeColor }}>
+          <div className="text-[0.625rem] font-mono" style={{ color: secondaryThemeColor }}>
             {t('subtitle.multiSelectCount', { count: validSelectedSubtitleIds.length })}
           </div>
           <button
@@ -826,9 +896,10 @@ export const SubtitlePanel = memo(function SubtitlePanel({ subtitles, speakers, 
               setShowSelectionSpeakerPicker((prev) => !prev);
               setShowBulkSpeakerPicker(false);
             }}
-            className="px-2 py-1 rounded border text-[0.625rem] disabled:opacity-40"
+            className="inline-flex items-center gap-1 px-2 py-1 rounded border text-[0.625rem] disabled:opacity-40"
             style={{ borderColor: `${secondaryThemeColor}33`, color: secondaryThemeColor, backgroundColor: `${secondaryThemeColor}12` }}
           >
+            <UserRoundCheck size={13} />
             {t('subtitle.selectSpeaker')}
           </button>
           <button
@@ -838,13 +909,14 @@ export const SubtitlePanel = memo(function SubtitlePanel({ subtitles, speakers, 
               setShowBulkSpeakerPicker((prev) => !prev);
               setShowSelectionSpeakerPicker(false);
             }}
-            className="px-2 py-1 rounded border text-[0.625rem] disabled:opacity-40"
+            className="inline-flex items-center gap-1 px-2 py-1 rounded border text-[0.625rem] disabled:opacity-40"
             style={{ borderColor: `${secondaryThemeColor}33`, color: secondaryThemeColor, backgroundColor: `${secondaryThemeColor}12` }}
           >
+            <UserRoundPen size={13} />
             {t('subtitle.bulkChangeSpeaker')}
           </button>
           {showSelectionSpeakerPicker ? (
-            <>
+            <div className="flex w-full items-center justify-center gap-2">
               <SpeakerPicker
                 options={subtitleSpeakerOptions}
                 value={effectiveSelectionSpeakerId}
@@ -861,9 +933,9 @@ export const SubtitlePanel = memo(function SubtitlePanel({ subtitles, speakers, 
                 className="px-2 py-1 rounded border text-[0.625rem] disabled:opacity-40"
                 style={{ borderColor: `${secondaryThemeColor}33`, color: secondaryThemeColor, backgroundColor: `${secondaryThemeColor}12` }}
               >
-                {t('subtitle.selectSpeaker')}
+                {t('common.confirm')}
               </button>
-            </>
+            </div>
           ) : null}
           {showBulkSpeakerPicker ? (
             <>
@@ -888,13 +960,21 @@ export const SubtitlePanel = memo(function SubtitlePanel({ subtitles, speakers, 
             </>
           ) : null}
         </div>}
-      </div>}
       
-      <div ref={scrollContainerRef} onWheel={pauseAutoFollowOnUserScroll} onTouchMove={pauseAutoFollowOnUserScroll} className="flex-1 overflow-y-auto p-2 custom-scrollbar space-y-2">
+      <div ref={scrollContainerRef} onWheel={pauseAutoFollowOnUserScroll} onTouchMove={pauseAutoFollowOnUserScroll}
+        onPointerDown={beginSelectionDrag} onPointerMove={extendSelectionDrag}
+        onPointerUp={finishSelectionDrag}
+        onPointerLeave={finishSelectionDrag}
+        onPointerCancel={finishSelectionDrag}
+        onClickCapture={event => {
+          if (suppressDragClick.current && event.detail > 0) event.stopPropagation();
+          suppressDragClick.current = false;
+        }}
+        className="flex-1 overflow-y-auto p-2 custom-scrollbar space-y-2 select-none">
         {compactMode ? (
           <div
             ref={compactListRef}
-            className="h-full overflow-y-auto custom-scrollbar rounded-md border"
+            className="h-full overflow-auto custom-scrollbar rounded-md border"
             style={{ borderColor: `${secondaryThemeColor}33`, backgroundColor: uiTheme.cardBg }}
             onWheel={pauseAutoFollowOnUserScroll}
             onTouchMove={pauseAutoFollowOnUserScroll}
@@ -903,10 +983,10 @@ export const SubtitlePanel = memo(function SubtitlePanel({ subtitles, speakers, 
             {subtitles.length === 0 ? (
               <div className="p-8 text-center text-xs opacity-50">{t('subtitle.empty')}</div>
             ) : (
-              <div style={{ height: `${compactTotalHeight}px`, position: 'relative' }}>
-                <div style={{ transform: `translateY(${compactVisibleStart * COMPACT_ROW_HEIGHT}px)` }}>
+               <div className="min-w-full w-max" style={{ height: `${compactTotalHeight}px`, position: 'relative' }}>
+                 <div className="min-w-full w-max" style={{ transform: `translateY(${compactVisibleStart * COMPACT_ROW_HEIGHT}px)` }}>
                   {compactVisibleRows.map((sub) => {
-                    const isActive = activePlayingSubtitleIds ? activePlayingSubtitleIds.has(sub.id) : (currentTime !== undefined && currentTime >= sub.start && currentTime <= sub.end);
+                     const isActive = activePlayingSubtitleIds ? activePlayingSubtitleIds.has(sub.id) : (currentTime !== undefined && currentTime >= sub.start && currentTime <= sub.end);
                     const isFocused = focusedSubtitleId === sub.id || (focusedSubtitleId === null && activeSubId === sub.id);
                     const isSelected = selectedSubtitleIdSet.has(sub.id);
                     const isSearchMatched = currentSearchMatchId === sub.id;
@@ -915,6 +995,7 @@ export const SubtitlePanel = memo(function SubtitlePanel({ subtitles, speakers, 
                     return (
                       <div
                         key={`compact-${sub.id}`}
+                        data-subtitle-index={subtitleIndex - 1}
                         role="button"
                         tabIndex={0}
                         onClick={(event) => handleSubtitleListClick(sub, event)}
@@ -930,23 +1011,29 @@ export const SubtitlePanel = memo(function SubtitlePanel({ subtitles, speakers, 
                           }
                           focusSubtitle(sub);
                         }}
-                        className="w-full text-left px-2 py-1 text-xs border-b transition-colors flex items-center gap-2 cursor-pointer"
+                        className="min-w-full w-max text-left px-2 py-1 text-xs border-b transition-colors flex items-center gap-2 cursor-pointer whitespace-nowrap"
                         style={{
                           height: `${COMPACT_ROW_HEIGHT}px`,
-                          backgroundColor: isFocused
-                            ? `${secondaryThemeColor}${isDarkMode ? '42' : '24'}`
-                            : isSelected
-                              ? `${secondaryThemeColor}${isDarkMode ? '2C' : '1C'}`
+                          borderRadius: !isActive && (isSelected || isFocused || isSearchMatched) ? '0.5rem' : undefined,
+                          backgroundColor: isSelected
+                            ? `${secondaryThemeColor}${isDarkMode ? '2C' : '1C'}`
+                            : isFocused
+                              ? `${secondaryThemeColor}${isDarkMode ? '42' : '24'}`
                               : isActive
                                 ? `${secondaryThemeColor}${isDarkMode ? '20' : '12'}`
                                 : isSearchMatched
                                   ? `${secondaryThemeColor}${isDarkMode ? '16' : '0E'}`
                                   : 'transparent',
-                          borderColor: isFocused ? `${secondaryThemeColor}AA` : `${secondaryThemeColor}22`,
-                          boxShadow: isFocused ? `0 0 0 1px ${secondaryThemeColor}55, 0 4px 14px ${secondaryThemeColor}24` : undefined,
+                          borderColor: isActive ? 'transparent' : `${secondaryThemeColor}22`,
+                          boxShadow: isActive ? playbackMarker : undefined,
                           color: uiTheme.text
                         }}
                       >
+                        {multiSelectMode ? (
+                          <span className="shrink-0" style={{ color: selectedSubtitleIdSet.has(sub.id) ? secondaryThemeColor : uiTheme.textMuted }}>
+                            {selectedSubtitleIdSet.has(sub.id) ? <CheckSquare size={14} /> : <Square size={14} />}
+                          </span>
+                        ) : null}
                         <button
                           type="button"
                           onClick={(event) => toggleSubtitleVisibility(sub, event)}
@@ -970,11 +1057,6 @@ export const SubtitlePanel = memo(function SubtitlePanel({ subtitles, speakers, 
                         <span className="shrink-0 font-mono text-[0.625rem] opacity-65">
                           {subtitleIndex}
                         </span>
-                        {multiSelectMode ? (
-                          <span className="shrink-0" style={{ color: selectedSubtitleIdSet.has(sub.id) ? secondaryThemeColor : uiTheme.textMuted }}>
-                            {selectedSubtitleIdSet.has(sub.id) ? <CheckSquare size={14} /> : <Square size={14} />}
-                          </span>
-                        ) : null}
                         <span className="font-mono opacity-70 shrink-0">{formatTime(sub.start)}</span>
                         <SpeakerPicker
                           options={allSpeakerOptions}
@@ -984,7 +1066,7 @@ export const SubtitlePanel = memo(function SubtitlePanel({ subtitles, speakers, 
                           theme={uiTheme}
                           ariaLabel={t('subtitle.changeSpeaker')}
                           buttonClassName="max-w-[8rem] px-1 rounded text-[0.625rem] shrink-0 focus:outline-none cursor-pointer"
-                          buttonStyle={getSpeakerIndicatorStyle(speaker)}
+                          buttonStyle={getSpeakerIndicatorStyle(speaker, isDarkMode)}
                         />
                         <Tooltip
                           content={sub.text}
@@ -996,9 +1078,9 @@ export const SubtitlePanel = memo(function SubtitlePanel({ subtitles, speakers, 
                           backgroundColor={isDarkMode ? 'rgba(17, 24, 39, 0.94)' : 'rgba(255, 255, 255, 0.96)'}
                           borderColor={`${secondaryThemeColor}55`}
                           textColor={uiTheme.text}
-                          className="min-w-0"
+                          className="shrink-0"
                         >
-                          <span className="block truncate opacity-90">{sub.text}</span>
+                          <span className="whitespace-nowrap opacity-90">{sub.text.replace(/\r?\n/g, ' ')}</span>
                         </Tooltip>
                       </div>
                     );
@@ -1023,6 +1105,7 @@ export const SubtitlePanel = memo(function SubtitlePanel({ subtitles, speakers, 
               <div 
                 key={sub.id}
                 id={`sub-${sub.id}`}
+                data-subtitle-index={isInlineEditing ? undefined : subtitleIndex - 1}
                 onContextMenu={(e) => openSubtitleContextMenu(sub, e)}
                 onClick={(e) => handleSubtitleListClick(sub, e, isInlineEditing)}
                 onDoubleClick={(e) => {
@@ -1037,15 +1120,16 @@ export const SubtitlePanel = memo(function SubtitlePanel({ subtitles, speakers, 
                   contain: 'layout style',
                   ...(isInlineEditing
                     ? { borderColor: `${themeColor}88`, backgroundColor: `${themeColor}${isDarkMode ? '18' : '10'}` }
-                    : isFocused
-                      ? { borderColor: `${secondaryThemeColor}CC`, backgroundColor: `${secondaryThemeColor}${isDarkMode ? '38' : '20'}`, boxShadow: `0 0 0 2px ${secondaryThemeColor}55, 0 8px 24px ${secondaryThemeColor}28`, opacity: sub.visible === false ? 0.72 : 1 }
-                      : isSelected
-                        ? { borderColor: `${secondaryThemeColor}88`, backgroundColor: `${secondaryThemeColor}${isDarkMode ? '2A' : '18'}`, boxShadow: `0 4px 16px ${secondaryThemeColor}1C`, opacity: sub.visible === false ? 0.72 : 1 }
+                    : isSelected
+                      ? { borderColor: uiTheme.border, backgroundColor: `${secondaryThemeColor}${isDarkMode ? '2A' : '18'}`, opacity: sub.visible === false ? 0.72 : 1 }
+                      : isFocused
+                        ? { borderColor: uiTheme.border, backgroundColor: `${secondaryThemeColor}${isDarkMode ? '38' : '20'}`, opacity: sub.visible === false ? 0.72 : 1 }
                         : currentSearchMatchId === sub.id
                           ? { borderColor: `${secondaryThemeColor}88`, backgroundColor: `${secondaryThemeColor}${isDarkMode ? '18' : '10'}`, boxShadow: `0 6px 18px ${secondaryThemeColor}18`, opacity: sub.visible === false ? 0.62 : 1 }
                           : isActive
-                            ? { borderColor: `${themeColor}88`, backgroundColor: `${themeColor}${isDarkMode ? '22' : '14'}`, boxShadow: `0 6px 18px ${secondaryThemeColor}18`, opacity: sub.visible === false ? 0.62 : 1 }
-                            : { backgroundColor: uiTheme.cardBg, borderColor: uiTheme.border, opacity: sub.visible === false ? 0.62 : 1 })
+                            ? { backgroundColor: `${themeColor}${isDarkMode ? '22' : '14'}`, opacity: sub.visible === false ? 0.62 : 1 }
+                            : { backgroundColor: uiTheme.cardBg, borderColor: uiTheme.border, opacity: sub.visible === false ? 0.62 : 1 }),
+                  ...(isActive && { borderColor: 'transparent', boxShadow: playbackMarker })
                 }}
               >
                 {!isInlineEditing && (
@@ -1054,6 +1138,7 @@ export const SubtitlePanel = memo(function SubtitlePanel({ subtitles, speakers, 
                       <div className="flex items-center gap-2 min-w-0">
                         {multiSelectMode ? (
                           <button
+                            data-selection-toggle
                             type="button"
                             onClick={(e) => {
                               e.preventDefault();
@@ -1163,7 +1248,7 @@ export const SubtitlePanel = memo(function SubtitlePanel({ subtitles, speakers, 
                         theme={uiTheme}
                         ariaLabel={t('subtitle.changeSpeaker')}
                         buttonClassName="px-1.5 py-0.5 rounded text-[0.625rem] self-start shrink-0 font-bold focus:outline-none cursor-pointer max-w-[12rem]"
-                        buttonStyle={getSpeakerIndicatorStyle(speaker)}
+                        buttonStyle={getSpeakerIndicatorStyle(speaker, isDarkMode)}
                       />
                       <Tooltip
                         content={sub.text}
@@ -1273,6 +1358,101 @@ export const SubtitlePanel = memo(function SubtitlePanel({ subtitles, speakers, 
             );
           })
         )}
+      </div>
+      {searchOpen && <div className="subtitle-search mx-3 mb-2 flex shrink-0 items-center gap-1 rounded-full border py-1 pl-3 pr-2 shadow-md" style={{ backgroundColor: uiTheme.panelBgElevated, borderColor: `${secondaryThemeColor}44` }}>
+        <input
+          value={searchQuery}
+          onChange={(e) => {
+            setSearchQuery(e.target.value);
+            setSearchIndex(0);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              jumpToSearchMatch(e.shiftKey ? -1 : 1);
+            }
+          }}
+          placeholder={t('subtitle.searchPlaceholder')}
+          aria-label={searchLabel}
+          className="min-w-0 flex-1 bg-transparent py-1 text-xs focus:outline-none"
+          style={{ color: uiTheme.text }}
+        />
+        <button
+          type="button"
+          disabled={searchMatches.length === 0}
+          onClick={() => jumpToSearchMatch(-1)}
+          className="p-1 rounded border disabled:opacity-40"
+          style={{ borderColor: `${secondaryThemeColor}33`, color: secondaryThemeColor, backgroundColor: `${secondaryThemeColor}12` }}
+          title={t('subtitle.searchPrev')}
+        >
+          <ChevronUp size={14} />
+        </button>
+        <button
+          type="button"
+          disabled={searchMatches.length === 0}
+          onClick={() => jumpToSearchMatch(1)}
+          className="p-1 rounded border disabled:opacity-40"
+          style={{ borderColor: `${secondaryThemeColor}33`, color: secondaryThemeColor, backgroundColor: `${secondaryThemeColor}12` }}
+          title={t('subtitle.searchNext')}
+        >
+          <ChevronDown size={14} />
+        </button>
+        <div className="text-[0.625rem] font-mono min-w-[3rem] text-right" style={{ color: secondaryThemeColor }}>
+          {searchMatches.length > 0 ? t('subtitle.searchCount', { current: searchIndex + 1, total: searchMatches.length }) : '0/0'}
+        </div>
+      </div>}
+      <div role="group" aria-label={t('subtitle.title')} className="subtitle-tools flex shrink-0 items-center gap-1 border-t px-3 py-1.5 overflow-x-auto custom-scrollbar" style={{ backgroundColor: uiTheme.panelBgElevated, borderColor: uiTheme.border }}>
+        <Tooltip {...toolTipProps} content={searchLabel}>
+          <button type="button" onClick={() => setSearchOpen((v) => !v)} aria-label={searchLabel} aria-pressed={searchOpen}>
+            <Search size={14} style={{ color: searchOpen ? themeColor : secondaryThemeColor }} />
+          </button>
+        </Tooltip>
+        <Tooltip {...toolTipProps} content={modeLabel}>
+          <button type="button" onClick={() => onCompactModeChange(!compactMode)} aria-label={modeLabel} aria-pressed={compactMode}>
+            <List size={14} style={{ color: compactMode ? themeColor : secondaryThemeColor }} />
+          </button>
+        </Tooltip>
+        <Tooltip {...toolTipProps} content={selectLabel}>
+          <button
+            type="button"
+            onClick={toggleMultiSelectMode}
+            aria-label={selectLabel}
+            aria-pressed={multiSelectMode}
+          >
+            <CheckSquare size={14} style={{ color: multiSelectMode ? themeColor : secondaryThemeColor }} />
+          </button>
+        </Tooltip>
+        <Tooltip {...toolTipProps} content={t('subtitle.bubbleSnapshot')}>
+          <button
+            type="button"
+            aria-label={t('subtitle.bubbleSnapshot')}
+            disabled={multiSelectMode && validSelectedSubtitleIds.length === 0}
+            className="disabled:opacity-40"
+            onClick={() => {
+              if (multiSelectMode) {
+                handleCreateBubbleSnapshot();
+              } else {
+                setMultiSelectMode(true);
+                showToast?.(t('subtitle.bubbleSnapshotHint'), 'info');
+              }
+            }}
+          >
+            <Images size={14} style={{ color: secondaryThemeColor }} />
+          </button>
+        </Tooltip>
+        <Tooltip {...toolTipProps} content={followLabel}>
+          <button
+            type="button"
+            onClick={() => {
+              setAutoFollow(!autoFollow);
+              if (!autoFollow && activeSubId) scrollToSubtitle(activeSubId);
+            }}
+            aria-label={followLabel}
+            aria-pressed={autoFollow}
+          >
+            <LocateFixed size={14} style={{ color: autoFollow ? secondaryThemeColor : themeColor, opacity: autoFollow ? 1 : 0.75 }} />
+          </button>
+        </Tooltip>
       </div>
       {pendingBulkAction && (
         <Dialog aria-label={t('common.close')} onClose={cancelBulkAction} className="absolute inset-0 z-30 flex items-center justify-center p-4" style={{ backgroundColor: isDarkMode ? 'rgba(3, 7, 18, 0.55)' : 'rgba(15, 23, 42, 0.16)' }}>
@@ -1412,6 +1592,7 @@ export const SubtitlePanel = memo(function SubtitlePanel({ subtitles, speakers, 
                 event.currentTarget.style.backgroundColor = 'transparent';
               }}
             >
+              <item.icon size={12} className="mr-2 shrink-0" aria-hidden="true" />
               {item.label}
             </button>
           ))}

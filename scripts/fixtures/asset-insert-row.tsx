@@ -21,7 +21,7 @@ export async function renderAssetInsertRowPreview(language: Language, isDarkMode
           onThemeColorChange={noop} onSecondaryThemeColorChange={noop} onAutoSaveProjectChange={noop} onUiFontScaleChange={noop}
           onProjectAssetsCacheEnabledChange={noop} onProxyChange={noop} onLanguageChange={noop} onThemeChange={noop}
           onPresetsChange={noop} onAnnotationPresetsChange={noop} onFontPresetsChange={noop}
-          activeTab="assets" setActiveTab={noop} onClose={noop} onSave={noop} showToast={noop}
+          activeTab="assets" setActiveTab={noop} showToast={noop}
         />
       </BiliupProvider>
     </div>

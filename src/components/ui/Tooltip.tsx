@@ -7,7 +7,7 @@ interface TooltipProps {
   content: string;
   children: React.ReactNode;
   placement?: TooltipPlacement;
-  width?: number;
+  width?: number | 'max-content';
   backgroundColor: string;
   borderColor: string;
   textColor: string;
@@ -151,6 +151,7 @@ export function Tooltip({
             left: coords.left,
             top: coords.top,
             width,
+            maxWidth: 'calc(100vw - 24px)',
             pointerEvents: 'none',
             zIndex: 9999,
             border: `1px solid ${borderColor}`,

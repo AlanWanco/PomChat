@@ -145,6 +145,10 @@ export async function runExportPersistenceTests() {
     await click(button(t('export.hardware.cpu'), exportDialog()));
     await click(checkbox(t('export.parallelSegments')));
     await click(checkbox(t('export.logEnabled')));
+    await click(button(t('export.filenameTemplateUnix'), exportDialog()));
+    await closeExport();
+    await openExport();
+    assert(pressed(t('export.filenameTemplateUnix')), 'Reopening must preserve the Unix preset');
     await click(button(t('export.filenameModeSimple'), exportDialog()));
     await change(exportDialog().querySelector<HTMLInputElement>(`input[placeholder="${t('export.customFilenamePlaceholder')}"]`)!, '{$ProjectName}_test');
     // A template click and the automatic-upload toggle can happen before either save resolves.
@@ -171,6 +175,9 @@ export async function runExportPersistenceTests() {
     await openExport();
     assert(outputInput().value === selectedDirectory && pressed(t('export.qualityHigh')) && pressed(t('export.hardware.cpu')) && pressed(t('export.format.mov-alpha')), 'A blank project must keep machine export preferences');
     assert(checkbox(t('export.parallelSegments'))?.checked === true && checkbox(t('export.logEnabled'))?.checked === false, 'Boolean export preferences survive project switches');
+    await click(button(t('export.filenameModeAdvanced'), exportDialog()));
+    assert(pressed(t('export.filenameTemplateUnix')), 'New project must retain the simple preset behind advanced mode');
+    await click(button(t('export.filenameModeSimple'), exportDialog()));
     results.push('新建项目、重开导出面板不会用默认值覆盖导出偏好');
     // Close immediately after editing, before the 500 ms config debounce.
     selectedDirectory = '/synthetic/last-second';
@@ -196,6 +203,13 @@ export async function runExportPersistenceTests() {
     assert(exportDialog().querySelector<HTMLSelectElement>(`select[aria-label="${t('biliup.templateSettings')}"]`)?.value === 'second', 'Restart must restore the upload template');
     assert(exportDialog().querySelector('[role="switch"]')?.getAttribute('aria-checked') === 'true', 'Restart must keep auto-upload enabled even on a non-MP4 format');
     results.push('重启恢复全部导出设置与 biliup 模板/启用状态，退出前会冲刷最后修改');
+    await click(button(t('export.filenameModeAdvanced'), exportDialog()));
+    assert(pressed(t('export.filenameTemplateUnix')), 'Restart must restore the last simple preset');
+    await waitFor(() => diskConfig.filenameTemplate === 'unix', 'Unix preset must auto-save');
+    flushSync(() => root!.unmount()); root = undefined;
+    await mount();
+    assert(pressed(t('export.filenameTemplateUnix')), 'Restart in simple mode must retain Unix despite project defaults');
+    results.push('Unix 时间预设在重开、切换模式、新建项目与重启后保留');
     return results;
   } finally {
     if (root) flushSync(() => root!.unmount());

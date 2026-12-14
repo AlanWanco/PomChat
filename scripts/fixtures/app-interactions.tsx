@@ -39,10 +39,27 @@ export async function runAppInteractionTests() {
   try {
     flushSync(() => root.render(<BiliupProvider><App /></BiliupProvider>)); await settle();
     if (renderError) throw renderError;
+    const checkSettings = async (trigger: HTMLButtonElement) => {
+      click(trigger); await settle();
+      const dialog = document.querySelector(`[role="dialog"][aria-label="${t('globalSettings.title')}"]`);
+      const pages = [...dialog!.querySelectorAll<HTMLButtonElement>('nav button')];
+      const visible = () => (dialog as HTMLElement).innerText;
+      assert(visible().includes(t('global.language')) && !visible().includes(t('global.autoSaveProject')), 'Appearance opens first');
+      click(pages[1]); await settle();
+      assert(visible().includes(t('global.copyRemoteAssetsToProject')) && !visible().includes(t('global.language')), 'Project shows resource settings');
+      click(pages[2]); await settle();
+      assert(visible().includes(t('biliup.directory')) && !visible().includes(t('global.autoSaveProject')), 'biliup has its own page');
+      click(dialog!.querySelector<HTMLButtonElement>(`button[aria-label="${t('common.close')}"]`)!);
+      await settle();
+      assert(!dialog?.isConnected, 'Global settings close');
+    };
+    await checkSettings(button(t('menu.settings')));
     const recent = [...document.querySelectorAll<HTMLElement>('[role="button"]')].find(el => el.textContent?.includes('Synthetic UI project'))!;
     click(recent); await settle();
-    click(document.querySelector<HTMLButtonElement>(`button[title="${t('menu.settings')}"]`)!); await settle();
+    click(document.querySelector<HTMLButtonElement>(`button[aria-label="${t('stylePanel.toggle')}"]`)!); await settle();
     click(button(t('tab.project'))); await settle();
+    await checkSettings(document.querySelector<HTMLButtonElement>(`button[title="${t('globalSettings.title')}"]`)!);
+    assert(button(t('tab.project')).getAttribute('aria-pressed') === 'true', 'Global settings preserve project tab');
     const fps = () => [...document.querySelectorAll<HTMLInputElement>('input[aria-label]')].find(el => el.getAttribute('aria-label')?.startsWith(t('project.fps')))!;
     assert(fps()?.value === '30', `Loaded synthetic project FPS: ${[...document.querySelectorAll('input')].map(el => `${el.getAttribute('aria-label')}: ${el.value}`).join('; ')}`);
     flushSync(() => fps().focus()); change(fps(), '40');

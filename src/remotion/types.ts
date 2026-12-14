@@ -8,6 +8,7 @@ export interface BackgroundSlideItem {
   type?: 'image' | 'text' | 'audio-viz';
   name?: string;
   visible?: boolean;
+  isTemplate?: boolean;
   image?: string;
   text?: string;
   intrinsicWidth?: number;

@@ -1,12 +1,14 @@
 import { Toast, type ToastType } from './ui/Toast';
 import { handleAvatarError } from '../utils/avatarFallback';
+import { ColorPicker } from './ui/ColorPicker';
 import { Dialog } from './ui/Dialog';
+import { SettingsDialogPanel } from './ui/SettingsDialogPanel';
 import { DraftGuard } from './ui/DraftGuard';
 import { NameInput } from './ui/NameInput';
 import { flushSync } from 'react-dom';
 import { NumberInput } from './ui/NumberInput';
 import { memo, useState, useEffect, useLayoutEffect, useRef } from 'react';
-import { Plus, Trash2, Copy, Save, X, Sparkles, GripVertical, FolderOpen, ChevronDown } from 'lucide-react';
+import { Plus, Trash2, Copy, Save, Sparkles, GripVertical, FolderOpen, ChevronDown, Wrench } from 'lucide-react';
 import { translate, type Language } from '../i18n';
 import { createThemeTokens, rgba } from '../theme';
 import { formatFontFamilyValue } from '../fontPresets';
@@ -707,16 +709,7 @@ export const StyleManagerModal = memo(function StyleManagerModal({ isOpen, langu
   };
   const renderColor = (updateFn: StyleEditorUpdate, key: keyof SpeakerStyle, value: string | undefined, disabled?: boolean) => (
     <div className="flex items-center gap-2 rounded px-2 py-1.5" style={{ backgroundColor: uiTheme.panelBgSubtle, opacity: disabled ? 0.5 : 1 }}>
-      <input type="color" disabled={disabled} value={value || '#000000'} onChange={(e) => {
-        const nextHex = e.target.value.toUpperCase();
-        if (/^#([0-9A-Fa-f]{8})$/.test(value || '')) {
-          updateFn(key, `${nextHex}${value!.slice(7).toUpperCase()}`);
-          return;
-        }
-        updateFn(key, nextHex);
-      }}
-        className="w-7 h-7 rounded cursor-pointer border-0 p-0 bg-transparent shrink-0 shadow-sm"
-        style={{ WebkitAppearance: 'none' } as React.CSSProperties} />
+      <ColorPicker disabled={disabled} theme={uiTheme} language={language} value={value || '#000000'} onChange={next => updateFn(key, next)} />
       <input type="text" disabled={disabled} value={(value || '').toUpperCase()} onChange={(e) => updateFn(key, e.target.value)}
         onBlur={(e) => { const v = e.target.value.trim(); if (/^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$/.test(v)) updateFn(key, v.toUpperCase()); }}
         placeholder="#RRGGBB / #RRGGBBAA" className={`w-full rounded border px-2 py-1 text-[0.6875rem] font-mono focus:outline-none ${ic}`}
@@ -841,27 +834,16 @@ export const StyleManagerModal = memo(function StyleManagerModal({ isOpen, langu
 
   return (
     <Dialog aria-label={t('speakers.title')} onClose={requestClose} onSave={() => void saveAll()} className="fixed inset-0 z-[200] flex items-center justify-center px-4 py-6" style={{ backgroundColor: modalBg }}>
-      <div className="flex flex-col w-full max-w-[45rem] max-h-[85vh] overflow-hidden rounded-[28px] border shadow-2xl"
+      <SettingsDialogPanel
+        theme={uiTheme} themeColor={themeColor} secondaryThemeColor={secondaryThemeColor} isDarkMode={isDarkMode}
+        badge={<><Sparkles size={12} /> {t('menu.styleManager')}</>} title={t('speakers.title')} description={t('style.description')}
+        closeLabel={t('common.close')} onClose={requestClose}
         onClick={(e) => e.stopPropagation()}
         onDragOver={(e) => { if (!isExternalFileDrag(e)) { e.preventDefault(); e.stopPropagation(); } }}
         onDragEnter={(e) => { if (!isExternalFileDrag(e)) { e.preventDefault(); e.stopPropagation(); } }}
         onDragLeave={(e) => { if (!isExternalFileDrag(e)) e.stopPropagation(); }}
         onDrop={(e) => { if (!isExternalFileDrag(e)) { e.preventDefault(); e.stopPropagation(); } }}
-        style={{ ...{ '--podchat-scrollbar-thumb': `${secondaryThemeColor}44`, '--podchat-scrollbar-thumb-hover': `${secondaryThemeColor}66` } as React.CSSProperties, background: `linear-gradient(180deg, ${uiTheme.panelBgElevated} 0%, ${uiTheme.panelBg} 68%, ${secondaryThemeColor}${isDarkMode ? '12' : '08'} 100%)`, borderColor: `${secondaryThemeColor}33`, color: uiTheme.text }}>
-        {/* Banner Header */}
-        <div className="flex items-start justify-between gap-4 border-b px-6 py-5" style={{ borderColor: uiTheme.border, backgroundColor: isDarkMode ? `${themeColor}10` : `${themeColor}06` }}>
-          <div>
-            <div className="mb-2 inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-medium" style={{ backgroundColor: `${secondaryThemeColor}14`, color: secondaryThemeColor, border: `1px solid ${secondaryThemeColor}24` }}>
-              <Sparkles size={12} /> {t('menu.styleManager')}
-            </div>
-            <h3 className="text-xl font-semibold" style={{ color: uiTheme.text }}>{t('speakers.title')}</h3>
-            <p className="mt-1 text-sm" style={{ color: uiTheme.textMuted }}>{t('style.description')}</p>
-          </div>
-          <button aria-label={t('common.close')} onClick={requestClose} className="rounded-full p-2 transition-colors" style={{ backgroundColor: isDarkMode ? `${themeColor}16` : `${themeColor}08`, color: uiTheme.textMuted }}>
-            <X size={16} />
-          </button>
-        </div>
-
+      >
         {/* Tab bar */}
         <div className="flex border-b shrink-0" style={{ borderColor: uiTheme.border, backgroundColor: uiTheme.panelBgSubtle }}>
           <button onClick={() => setLeftTab('speakers')} className={`flex-1 py-2 text-sm font-medium transition-colors ${leftTab === 'speakers' ? 'border-b-2' : ''}`}
@@ -1192,25 +1174,9 @@ export const StyleManagerModal = memo(function StyleManagerModal({ isOpen, langu
                       </button>
                     </div>
                   </div>
-                  <div className="space-y-1">
-                    <span className="text-[0.625rem] opacity-70">{t('project.showAvatar')}</span>
-                    <button
-                      type="button"
-                      aria-pressed={editingSpeaker.showAvatar !== false}
-                      onClick={() => updateSpeaker(editingSpeakerId!, (s) => ({ ...s, showAvatar: editingSpeaker.showAvatar === false }), true)}
-                      className="w-full flex items-center justify-center rounded-md border px-2 py-1 text-xs transition-colors"
-                      style={{
-                        backgroundColor: editingSpeaker.showAvatar !== false ? `${secondaryThemeColor}14` : uiTheme.panelBgSubtle,
-                        borderColor: editingSpeaker.showAvatar !== false ? `${secondaryThemeColor}55` : uiTheme.border,
-                        color: uiTheme.text,
-                      }}
-                    >
-                      {editingSpeaker.showAvatar !== false ? t('common.enabled') : t('common.disabled')}
-                    </button>
-                  </div>
-                  <div className="space-y-1"><span className="text-[0.625rem] opacity-70">{t('style.presets')}</span>
+                  <div className="space-y-1"><span className="text-xs font-semibold">{t('speakers.presetSettings')}</span>
                     <div className="flex items-center gap-2">
-                      <select value={editingSpeaker.preset || ''} onChange={(e) => {
+                      <select aria-label={t('speakers.presetSettings')} value={editingSpeaker.preset || ''} onChange={(e) => {
                         const val = e.target.value;
                         if (val) {
                           const presetData = normalizePresetPayload(localPresets[val]);
@@ -1222,7 +1188,7 @@ export const StyleManagerModal = memo(function StyleManagerModal({ isOpen, langu
                           if (!val) return { ...s, preset: '', lockPreset: false };
                           const presetData = normalizePresetPayload(localPresets[val]);
                           if (!presetData) return s;
-                          return { ...applyPresetPayload(s, presetData), preset: val };
+                          return { ...applyPresetPayload(s, presetData), preset: val, lockPreset: true };
                         }, true);
                       }} className={`flex-1 border rounded px-2 py-1 text-xs focus:outline-none ${ic}`} style={{ backgroundColor: uiTheme.inputBg, borderColor: uiTheme.border, color: uiTheme.text }}>
                         <option value="">{editingSpeaker.preset ? (t('speakers.custom') || 'Custom') : (t('speakers.applyPreset') || 'Apply preset')}</option>
@@ -1243,9 +1209,10 @@ export const StyleManagerModal = memo(function StyleManagerModal({ isOpen, langu
                       {t('speakers.savePreset') || '保存为预设'}
                     </button>
                     <button type="button" disabled={!editingSpeaker.preset} onClick={jumpToPreset}
-                      className="flex-1 text-xs px-2 py-1.5 rounded border transition-all duration-300"
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 text-xs px-2 py-1.5 rounded border transition-all duration-300"
                       style={{ borderColor: `${secondaryThemeColor}55`, color: editingSpeaker.preset ? secondaryThemeColor : uiTheme.textMuted, backgroundColor: `${secondaryThemeColor}12`, opacity: editingSpeaker.preset ? 1 : 0.45, cursor: editingSpeaker.preset ? 'pointer' : 'default' }}
                       title={t('speakers.jumpToPreset') || '跳转到该预设的设置'}>
+                      <Wrench size={14} aria-hidden="true" />
                       {t('speakers.jumpToPreset') || '跳转到预设设置'}
                     </button>
                   </div>
@@ -1260,6 +1227,23 @@ export const StyleManagerModal = memo(function StyleManagerModal({ isOpen, langu
                       </div>
                     </div>
                   )}
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-xs opacity-70">{t('project.showAvatar')}</span>
+                    <button
+                      type="button"
+                      aria-label={t('project.showAvatar')}
+                      aria-pressed={editingSpeaker.showAvatar !== false}
+                      onClick={() => updateSpeaker(editingSpeakerId!, (s) => ({ ...s, showAvatar: editingSpeaker.showAvatar === false }), true)}
+                      className="w-24 shrink-0 rounded-md border px-2 py-1 text-xs transition-colors"
+                      style={{
+                        backgroundColor: editingSpeaker.showAvatar !== false ? `${secondaryThemeColor}14` : uiTheme.panelBgSubtle,
+                        borderColor: editingSpeaker.showAvatar !== false ? `${secondaryThemeColor}55` : uiTheme.border,
+                        color: uiTheme.text,
+                      }}
+                    >
+                      {editingSpeaker.showAvatar !== false ? t('common.enabled') : t('common.disabled')}
+                    </button>
+                  </div>
                   <div className="space-y-1"><span className="text-[0.625rem] opacity-70">{t('speakers.side') || 'Side'}</span>
                     <select disabled={locked} value={editingSpeaker.side || 'left'} onChange={(e) => updateSpeaker(editingSpeakerId!, (s) => ({ ...s, side: e.target.value as 'left' | 'right' }))} className={`w-full border rounded px-2 py-1 text-xs focus:outline-none ${ic}`} style={{ backgroundColor: uiTheme.inputBg, borderColor: uiTheme.border, color: uiTheme.text, opacity: locked ? 0.5 : 1 }}><option value="left">{t('speakers.side.left') || 'Left'}</option><option value="right">{t('speakers.side.right') || 'Right'}</option></select>
                   </div>
@@ -1575,7 +1559,7 @@ export const StyleManagerModal = memo(function StyleManagerModal({ isOpen, langu
             </div>
           </div>
         </div>
-      </div>
+      </SettingsDialogPanel>
       {saveError && <p role="alert" className="fixed bottom-4 text-red-500">{saveError}</p>}
       {nameDirty && <p role="status" className="fixed bottom-4">{t('input.namePending')}</p>}
       {closePrompt && <DraftGuard isDarkMode={isDarkMode} themeColor={themeColor} secondaryThemeColor={secondaryThemeColor} language={language} busy={saving} error={saveError} onSave={() => void saveAll(true)} onDiscard={onClose} onCancel={() => setClosePrompt(false)} />}
@@ -1589,7 +1573,7 @@ export const StyleManagerModal = memo(function StyleManagerModal({ isOpen, langu
           <button onClick={() => setDeletePrompt(null)}>{t('common.cancel')}</button>
         </div>
       </Dialog>}
-      {toastMsg && <Toast isDarkMode={isDarkMode} message={toastMsg.message} type={toastMsg.type} />}
+      {toastMsg && <Toast isDarkMode={isDarkMode} themeColor={themeColor} message={toastMsg.message} type={toastMsg.type} />}
     </Dialog>
   );
 });
