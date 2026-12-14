@@ -3,7 +3,7 @@ import React, { useState, useEffect } from 'react';
 import { parse, type ParsedASS } from 'ass-compiler';
 import { X } from 'lucide-react';
 import { translate, type Language } from '../i18n';
-import { createThemeTokens } from '../theme';
+import { createThemeTokens, getSecondaryTextColor } from '../theme';
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
@@ -222,6 +222,7 @@ interface AssImportModalProps {
 export function AssImportModal({ assPath, assContent, existingPresets, existingAnnotationPresets, onConfirm, onCancel, isDarkMode, language, themeColor, secondaryThemeColor }: AssImportModalProps): React.JSX.Element {
   const t = (key: string, vars?: Record<string, string | number>) => translate(language, key, vars);
   const uiTheme = createThemeTokens(themeColor, isDarkMode);
+  const secondaryTextColor = getSecondaryTextColor(secondaryThemeColor, isDarkMode);
   const [names, setNames] = useState<string[]>([]);
   const [styles, setStyles] = useState<string[]>([]);
   const [selectedNames, setSelectedNames] = useState<Set<string>>(new Set());
@@ -594,7 +595,7 @@ export function AssImportModal({ assPath, assContent, existingPresets, existingA
                                     key={`${a}:${styleName}`}
                                     className="text-[0.625rem] font-mono px-1.5 py-0.5 rounded"
                                     style={styleSelected
-                                      ? { color: secondaryThemeColor, backgroundColor: `${secondaryThemeColor}18` }
+                                      ? { color: secondaryTextColor, backgroundColor: `${secondaryThemeColor}18` }
                                       : { color: uiTheme.textMuted, backgroundColor: uiTheme.panelBgSubtle }}
                                   >
                                     {formatImportedSpeakerName(language, a || t('import.empty'), styleName, true)}
@@ -646,7 +647,7 @@ export function AssImportModal({ assPath, assContent, existingPresets, existingA
                       type="button"
                       onClick={() => setPreviewTabIndex(idx)}
                       className="px-2 py-1 rounded text-xs border"
-                      style={safePreviewTabIndex === idx ? { borderColor: secondaryThemeColor, color: secondaryThemeColor } : { borderColor: uiTheme.border, color: uiTheme.textMuted }}
+                      style={safePreviewTabIndex === idx ? { borderColor: secondaryThemeColor, color: secondaryTextColor } : { borderColor: uiTheme.border, color: uiTheme.textMuted }}
                     >
                       {t('import.previewTab', { index: idx + 1 })}
                     </button>

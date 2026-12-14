@@ -116,6 +116,18 @@ export interface ThemeTokens {
   shadow: string;
 }
 
+const DAY_YELLOW = '#a69300';
+
+// Presets keep their original hex for persistence and primary/secondary swaps.
+export const getSecondaryThemeColor = (preset: string, isDarkMode: boolean) =>
+  !isDarkMode && preset === '#e7d600' ? DAY_YELLOW : preset;
+
+export const getSecondaryTextColor = (accent: string, isDarkMode: boolean) => {
+  if (isDarkMode && accent === '#545454') return '#e0e0e0';
+  if (!isDarkMode && accent === DAY_YELLOW) return '#796a00';
+  return accent;
+};
+
 const themeTokensCache = new Map<string, ThemeTokens>();
 const MAX_THEME_TOKENS_CACHE = 32;
 

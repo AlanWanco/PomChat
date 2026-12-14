@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, Search } from 'lucide-react';
-import { createThemeTokens } from '../theme';
+import { createThemeTokens, getSecondaryTextColor } from '../theme';
 import type { BiliupApi, BiliupCapabilities, BiliupSeasonContents, BiliupVideoParts } from '../biliup';
 import { unwrapBiliup } from './BiliupContext';
 
@@ -22,6 +22,7 @@ interface Props {
 
 export function BiliupLibraryBrowser({ api, directory, accountId, capabilities, isDarkMode, themeColor, secondaryThemeColor, t, selectedSectionId, onSelectedSectionIdChange, onSelectedSectionLabelChange, mode = 'new', onTargetVideoChange }: Props) {
   const theme = createThemeTokens(themeColor, isDarkMode);
+  const secondaryTextColor = getSecondaryTextColor(secondaryThemeColor, isDarkMode);
   const [videoId, setVideoId] = useState('');
   const [videoParts, setVideoParts] = useState<BiliupVideoParts | null>(null);
   const [seasons, setSeasons] = useState<Array<{ id: number; title: string; sections: Array<{ id: number; title: string }> }>>([]);
@@ -40,7 +41,7 @@ export function BiliupLibraryBrowser({ api, directory, accountId, capabilities, 
   const selectedSeason = seasons.find((season) => season.sections.some((section) => String(section.id) === selectedSectionId));
   const surface = { backgroundColor: theme.inputBg, borderColor: theme.border, color: theme.text, colorScheme: isDarkMode ? 'dark' as const : 'light' as const };
   const buttonClass = 'inline-flex min-h-9 items-center justify-center gap-1.5 rounded-md border px-3 py-2 text-xs transition-opacity hover:opacity-80 focus-visible:outline focus-visible:outline-2 disabled:cursor-not-allowed disabled:opacity-40';
-  const buttonStyle = { backgroundColor: `${secondaryThemeColor}18`, borderColor: `${secondaryThemeColor}55`, color: secondaryThemeColor };
+  const buttonStyle = { backgroundColor: `${secondaryThemeColor}18`, borderColor: `${secondaryThemeColor}55`, color: secondaryTextColor };
   useEffect(() => {
     setSeasons([]);
     setSeasonsLoaded(false);

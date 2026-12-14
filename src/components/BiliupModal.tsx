@@ -25,7 +25,7 @@ import {
   type BiliupTemplate,
 } from '../biliup';
 import { translate, type Language } from '../i18n';
-import { createThemeTokens } from '../theme';
+import { createThemeTokens, getSecondaryTextColor } from '../theme';
 import { Tooltip } from './ui/Tooltip';
 import { unwrapBiliup, useBiliupActions, useBiliupFlowState, useBiliupProgress, type BiliupFlowState } from './BiliupContext';
 import { captureTextInsertion, insertTextUndoably } from '../utils/undoableTextInput';
@@ -138,6 +138,7 @@ interface BiliupDateTimePickerProps {
 
 function BiliupDateTimePicker({ value, minTimestamp, maxTimestamp, language, isDarkMode, themeColor, secondaryThemeColor, placeholder, previousMonthLabel, nextMonthLabel, confirmLabel, confirmDisabled = false, disabled = false, onChange, onConfirm }: BiliupDateTimePickerProps) {
   const theme = createThemeTokens(themeColor, isDarkMode);
+  const secondaryTextColor = getSecondaryTextColor(secondaryThemeColor, isDarkMode);
   const pickerRef = useRef<HTMLDivElement>(null);
   const fallbackTimestamp = clampScheduleTimestamp(minTimestamp, minTimestamp, maxTimestamp);
   const parsedTimestamp = /^\d{10}$/.test(value) && Number.isFinite(Number(value)) ? Number(value) : fallbackTimestamp;
@@ -190,14 +191,14 @@ function BiliupDateTimePicker({ value, minTimestamp, maxTimestamp, language, isD
 
   return <div ref={pickerRef} className="relative min-w-0 flex-1">
     <button type="button" disabled={disabled} className="flex w-full items-center gap-3 rounded-lg border px-3.5 py-2.5 text-left text-sm transition-colors focus:outline-none focus:ring-0 disabled:opacity-50" style={inputStyle} onClick={() => { if (!open) setViewMonth(new Date(currentDate.getFullYear(), currentDate.getMonth(), 1)); setOpen((previous) => !previous); }} aria-haspopup="dialog" aria-expanded={open}>
-      <CalendarDays size={17} style={{ color: secondaryThemeColor }} />
+      <CalendarDays size={17} style={{ color: secondaryTextColor }} />
       <span className={value ? '' : 'opacity-60'}>{displayLabel}</span>
     </button>
     {open && <div role="dialog" aria-label={placeholder} onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setOpen(false); pickerRef.current?.querySelector('button')?.focus(); } }} className="absolute left-0 top-full z-30 mt-2 w-[min(22rem,calc(100vw-3rem))] rounded-2xl border p-4 shadow-2xl" style={{ background: `linear-gradient(180deg, ${theme.panelBgElevated} 0%, ${theme.panelBg} 100%)`, borderColor: `${secondaryThemeColor}55`, color: theme.text }}>
       <div className="mb-3 flex items-center justify-between">
-        <button type="button" className="rounded-lg p-2 transition-colors hover:opacity-80 focus:outline-none focus:ring-0 disabled:opacity-30" style={{ color: secondaryThemeColor }} aria-label={previousMonthLabel} disabled={viewMonth.getTime() <= minMonth.getTime()} onClick={() => setViewMonth(new Date(viewMonth.getFullYear(), viewMonth.getMonth() - 1, 1))}>‹</button>
+        <button type="button" className="rounded-lg p-2 transition-colors hover:opacity-80 focus:outline-none focus:ring-0 disabled:opacity-30" style={{ color: secondaryTextColor }} aria-label={previousMonthLabel} disabled={viewMonth.getTime() <= minMonth.getTime()} onClick={() => setViewMonth(new Date(viewMonth.getFullYear(), viewMonth.getMonth() - 1, 1))}>‹</button>
         <span className="text-sm font-semibold">{monthLabel}</span>
-        <button type="button" className="rounded-lg p-2 transition-colors hover:opacity-80 focus:outline-none focus:ring-0 disabled:opacity-30" style={{ color: secondaryThemeColor }} aria-label={nextMonthLabel} disabled={viewMonth.getTime() >= maxMonth.getTime()} onClick={() => setViewMonth(new Date(viewMonth.getFullYear(), viewMonth.getMonth() + 1, 1))}>›</button>
+        <button type="button" className="rounded-lg p-2 transition-colors hover:opacity-80 focus:outline-none focus:ring-0 disabled:opacity-30" style={{ color: secondaryTextColor }} aria-label={nextMonthLabel} disabled={viewMonth.getTime() >= maxMonth.getTime()} onClick={() => setViewMonth(new Date(viewMonth.getFullYear(), viewMonth.getMonth() + 1, 1))}>›</button>
       </div>
       <div className="mb-1 grid grid-cols-7 gap-1 text-center text-[0.6875rem] font-medium opacity-60">{weekdayLabels.map((label) => <span key={label}>{label}</span>)}</div>
       <div className="grid grid-cols-7 gap-1">
@@ -210,11 +211,11 @@ function BiliupDateTimePicker({ value, minTimestamp, maxTimestamp, language, isD
           const selected = currentDate.getFullYear() === date.getFullYear() && currentDate.getMonth() === date.getMonth() && currentDate.getDate() === date.getDate();
           const today = new Date();
           const isToday = today.getFullYear() === date.getFullYear() && today.getMonth() === date.getMonth() && today.getDate() === date.getDate();
-          return <button key={day} type="button" className="h-9 rounded-lg text-xs font-medium transition-colors focus:outline-none focus:ring-0 disabled:cursor-not-allowed disabled:opacity-25" disabled={disabled || dayDisabled} onClick={() => selectDate(day)} style={selected ? { backgroundColor: secondaryThemeColor, color: '#ffffff', boxShadow: `0 5px 14px ${secondaryThemeColor}44` } : isToday ? { color: secondaryThemeColor, backgroundColor: `${secondaryThemeColor}14` } : { color: theme.text }}>{day}</button>;
+          return <button key={day} type="button" className="h-9 rounded-lg text-xs font-medium transition-colors focus:outline-none focus:ring-0 disabled:cursor-not-allowed disabled:opacity-25" disabled={disabled || dayDisabled} onClick={() => selectDate(day)} style={selected ? { backgroundColor: secondaryThemeColor, color: '#ffffff', boxShadow: `0 5px 14px ${secondaryThemeColor}44` } : isToday ? { color: secondaryTextColor, backgroundColor: `${secondaryThemeColor}14` } : { color: theme.text }}>{day}</button>;
         })}
       </div>
       <div className="mt-4 flex items-center gap-2 rounded-xl border p-2.5" style={{ backgroundColor: `${secondaryThemeColor}${isDarkMode ? '0c' : '06'}`, borderColor: `${secondaryThemeColor}33` }}>
-        <span className="inline-flex items-center gap-1.5 text-xs font-medium" style={{ color: secondaryThemeColor }}><Clock3 size={15} />{language === 'zh-CN' ? '时间' : 'Time'}</span>
+        <span className="inline-flex items-center gap-1.5 text-xs font-medium" style={{ color: secondaryTextColor }}><Clock3 size={15} />{language === 'zh-CN' ? '时间' : 'Time'}</span>
         <select aria-label={language === 'zh-CN' ? '小时' : 'Hour'} disabled={disabled} className="min-w-0 flex-1 rounded-lg border px-2 py-1.5 text-sm focus:outline-none focus:ring-0 disabled:opacity-50" style={inputStyle} value={currentDate.getHours()} onChange={(event) => selectTime(Number(event.target.value), currentDate.getMinutes())}>
           {Array.from({ length: 24 }, (_, hour) => <option key={hour} value={hour} disabled={!canSelectTime(hour, currentDate.getMinutes())}>{padDatePart(hour)}</option>)}
         </select>
@@ -234,7 +235,7 @@ export function BiliupDirectorySettings({ language, isDarkMode, themeColor, seco
   const flowState = useBiliupFlowState();
   const t = (key: string) => translate(language, key);
   const theme = createThemeTokens(themeColor, isDarkMode);
-  const accentStyle = { backgroundColor: `${secondaryThemeColor}18`, borderColor: `${secondaryThemeColor}55`, color: secondaryThemeColor };
+  const accentStyle = { backgroundColor: `${secondaryThemeColor}18`, borderColor: `${secondaryThemeColor}55`, color: getSecondaryTextColor(secondaryThemeColor, isDarkMode) };
   const [directoryDraft, setDirectoryDraft] = useState<{ base: string; value: string } | null>(null);
   const directory = directoryDraft?.base === biliup.preferences.directory ? directoryDraft.value : biliup.preferences.directory;
   const [saving, setSaving] = useState(false);
@@ -309,7 +310,7 @@ export function BiliupPostUploadSettings({ language, isDarkMode, themeColor, sec
   const flowState = useBiliupFlowState();
   const t = (key: string) => translate(language, key);
   const theme = createThemeTokens(themeColor, isDarkMode);
-  const accentStyle = { backgroundColor: `${secondaryThemeColor}18`, borderColor: `${secondaryThemeColor}55`, color: secondaryThemeColor };
+  const accentStyle = { backgroundColor: `${secondaryThemeColor}18`, borderColor: `${secondaryThemeColor}55`, color: getSecondaryTextColor(secondaryThemeColor, isDarkMode) };
   const [directoryDraft, setDirectoryDraft] = useState<{ base: string; value: string } | null>(null);
   const [templateDraft, setTemplateDraft] = useState<{ base: string; value: string } | null>(null);
   const [saving, setSaving] = useState(false);
@@ -401,7 +402,8 @@ export const BiliupExportControls = memo(function BiliupExportControls({ languag
   const flowState = useBiliupFlowState();
   const t = (key: string) => translate(language, key);
   const theme = createThemeTokens(themeColor, isDarkMode);
-  const buttonStyle = { backgroundColor: `${secondaryThemeColor}18`, borderColor: `${secondaryThemeColor}55`, color: secondaryThemeColor };
+  const secondaryTextColor = getSecondaryTextColor(secondaryThemeColor, isDarkMode);
+  const buttonStyle = { backgroundColor: `${secondaryThemeColor}18`, borderColor: `${secondaryThemeColor}55`, color: secondaryTextColor };
   const templateSelectionDisabled = !window.electron || !biliup.loaded || isExporting || flowState.busy;
   const autoUploadDisabled = !biliup.canAutoUpload || isExporting || flowState.busy || exportFormat !== 'mp4';
   const selectTemplate = (id: string) => {
@@ -465,6 +467,7 @@ export const BiliupModal = memo(function BiliupModal({ language, isDarkMode, the
   const { preferences, save: saveBiliupPreferences, setError: setBiliupError } = biliup;
   const t = useCallback((key: string, vars?: Record<string, string | number>) => translate(language, key, vars), [language]);
   const theme = createThemeTokens(themeColor, isDarkMode);
+  const secondaryTextColor = getSecondaryTextColor(secondaryThemeColor, isDarkMode);
   const [draft, setDraft] = useState<BiliupTemplate>(() => ({ ...(preferences.templates.find((item) => item.id === preferences.selectedTemplateId) || newBiliupTemplate()) }));
   const [draftBaseline, setDraftBaseline] = useState(() => JSON.stringify(draft));
   const [pendingDraftAction, setPendingDraftAction] = useState<(() => void) | null>(null);
@@ -512,7 +515,7 @@ export const BiliupModal = memo(function BiliupModal({ language, isDarkMode, the
   const inputClass = 'w-full border rounded-md px-3 py-2 text-sm disabled:opacity-50 transition-colors focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0';
   const singleLineInputClass = `${inputClass} my-[3px]`;
   const buttonClass = 'inline-flex self-center items-center justify-center border rounded px-2.5 py-2 text-xs transition-opacity hover:opacity-80 disabled:opacity-40';
-  const buttonStyle = { backgroundColor: `${secondaryThemeColor}18`, borderColor: `${secondaryThemeColor}55`, color: secondaryThemeColor };
+  const buttonStyle = { backgroundColor: `${secondaryThemeColor}18`, borderColor: `${secondaryThemeColor}55`, color: secondaryTextColor };
   const primaryButtonStyle = { backgroundColor: secondaryThemeColor, borderColor: secondaryThemeColor, color: '#ffffff' };
 
   useEffect(() => {
@@ -778,7 +781,7 @@ export const BiliupModal = memo(function BiliupModal({ language, isDarkMode, the
   return createPortal(<Dialog aria-label={t('biliup.settings')} onClose={requestClose} onSave={() => { if (!working) void perform(saveDraft); }} className="fixed inset-0 z-[300] flex items-center justify-center bg-black/55 px-4 py-6" onMouseDown={(event) => event.stopPropagation()}>
     <section className="flex w-full max-w-3xl max-h-[92vh] flex-col overflow-hidden rounded-[28px] border shadow-2xl"
       style={{ background: `linear-gradient(180deg, ${theme.panelBgElevated} 0%, ${theme.panelBg} 68%, ${secondaryThemeColor}${isDarkMode ? '12' : '08'} 100%)`, borderColor: `${secondaryThemeColor}33`, color: theme.text }}>
-      <header className="flex flex-none items-start justify-between gap-4 border-b px-6 py-5" style={{ borderColor: theme.border, backgroundColor: isDarkMode ? `${themeColor}10` : `${themeColor}06` }}><div><div className="mb-2 inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-medium" style={{ backgroundColor: `${secondaryThemeColor}14`, color: secondaryThemeColor, border: `1px solid ${secondaryThemeColor}24` }}><Upload size={14} aria-hidden="true" />biliup</div><h2 className="text-xl font-semibold" style={{ color: theme.text }}>{t('biliup.settings')}</h2><button type="button" className="mt-1 block max-w-full truncate text-left text-xs underline decoration-current/40 underline-offset-2 transition-opacity hover:opacity-80" style={{ color: secondaryThemeColor }} onClick={() => { if (window.electron) void window.electron.openExternal(BILIUP_PROJECT_URL); }}>{BILIUP_PROJECT_URL}</button></div><button type="button" className="rounded-full p-2 transition-colors" style={{ backgroundColor: isDarkMode ? `${themeColor}16` : `${themeColor}08`, color: theme.textMuted }} aria-label={t('settings.close')} onClick={requestClose}><X size={16} /></button></header>
+      <header className="flex flex-none items-start justify-between gap-4 border-b px-6 py-5" style={{ borderColor: theme.border, backgroundColor: isDarkMode ? `${themeColor}10` : `${themeColor}06` }}><div><div className="mb-2 inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-medium" style={{ backgroundColor: `${secondaryThemeColor}14`, color: secondaryTextColor, border: `1px solid ${secondaryThemeColor}24` }}><Upload size={14} aria-hidden="true" />biliup</div><h2 className="text-xl font-semibold" style={{ color: theme.text }}>{t('biliup.settings')}</h2><button type="button" className="mt-1 block max-w-full truncate text-left text-xs underline decoration-current/40 underline-offset-2 transition-opacity hover:opacity-80" style={{ color: secondaryTextColor }} onClick={() => { if (window.electron) void window.electron.openExternal(BILIUP_PROJECT_URL); }}>{BILIUP_PROJECT_URL}</button></div><button type="button" className="rounded-full p-2 transition-colors" style={{ backgroundColor: isDarkMode ? `${themeColor}16` : `${themeColor}08`, color: theme.textMuted }} aria-label={t('settings.close')} onClick={requestClose}><X size={16} /></button></header>
       <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto" style={{ '--podchat-scrollbar-thumb': `${secondaryThemeColor}66`, '--podchat-scrollbar-thumb-hover': `${secondaryThemeColor}99` } as React.CSSProperties}>
         <div className="space-y-5 p-6 sm:p-8">
         {hasError && <div ref={errorNoticeRef}><BiliupErrorNotice language={language} isDarkMode={isDarkMode} error={biliup.error} state={state} /></div>}
@@ -790,7 +793,7 @@ export const BiliupModal = memo(function BiliupModal({ language, isDarkMode, the
       </div>
       {check && <p className="text-sm" role="status">{check.version} · {check.cookieFile} · {t(check.cookieOk ? 'biliup.cookieValid' : `biliup.error.${check.error || 'cookie'}`)}{check.username && <> · {t('biliup.detectedUser')}: {check.username}</>}</p>}
       {state.kind === 'login' && <div className="space-y-2">
-        {!['captchaChallenge', 'captchaValidate'].includes(state.phase) && <p role="status" className="text-sm" style={{ color: secondaryThemeColor }}>{t(`biliup.phase.${state.phase}`)}</p>}
+        {!['captchaChallenge', 'captchaValidate'].includes(state.phase) && <p role="status" className="text-sm" style={{ color: secondaryTextColor }}>{t(`biliup.phase.${state.phase}`)}</p>}
         {state.qrImage && <img src={state.qrImage} alt={t('biliup.qrLogin')} className="w-56 h-56 bg-white p-2" style={{ imageRendering: 'pixelated' }} />}
         {state.captchaUrl && <div className="space-y-2 rounded-lg border p-3 text-xs" style={{ borderColor: `${secondaryThemeColor}55`, backgroundColor: `${secondaryThemeColor}0c` }}>
           <div className="flex items-start justify-between gap-2">
@@ -837,7 +840,7 @@ export const BiliupModal = memo(function BiliupModal({ language, isDarkMode, the
           {preferences.templates.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
         </select>
         <Tooltip content={t('biliup.delete')} placement="top" width={96} backgroundColor={isDarkMode ? 'rgba(17, 24, 39, 0.94)' : 'rgba(255, 255, 255, 0.96)'} borderColor={`${secondaryThemeColor}55`} textColor={theme.text} className="inline-flex shrink-0">
-          <button type="button" aria-label={t('biliup.delete')} title={t('biliup.delete')} className="my-[3px] inline-flex h-[38px] w-[38px] items-center justify-center rounded-md border transition-opacity hover:opacity-80 disabled:cursor-not-allowed disabled:opacity-40" style={{ backgroundColor: `${secondaryThemeColor}12`, borderColor: `${secondaryThemeColor}44`, color: secondaryThemeColor }} disabled={templateBusy || !draft.id} onClick={() => void perform(async () => {
+          <button type="button" aria-label={t('biliup.delete')} title={t('biliup.delete')} className="my-[3px] inline-flex h-[38px] w-[38px] items-center justify-center rounded-md border transition-opacity hover:opacity-80 disabled:cursor-not-allowed disabled:opacity-40" style={{ backgroundColor: `${secondaryThemeColor}12`, borderColor: `${secondaryThemeColor}44`, color: secondaryTextColor }} disabled={templateBusy || !draft.id} onClick={() => void perform(async () => {
             if (!window.confirm(t('biliup.deleteConfirm'))) return;
             await biliup.save({ templates: preferences.templates.filter((item) => item.id !== draft.id), selectedTemplateId: preferences.selectedTemplateId === draft.id ? '' : preferences.selectedTemplateId });
             replaceDraft(newBiliupTemplate());
@@ -856,7 +859,7 @@ export const BiliupModal = memo(function BiliupModal({ language, isDarkMode, the
           </label>;
           if (key === 'tag') return <label key={key} className="space-y-1 text-xs sm:col-span-2"><div className="flex items-center justify-between gap-2"><span className="inline-flex items-baseline gap-1.5">{t(`biliup.field.${key}`)}{requiredFields.includes(key) && <span className="text-[0.6875rem] text-red-500">{t('input.required')}</span>}</span><span className="opacity-70">{t('biliup.tagCount', { count: selectedTags.length, max: BILIUP_MAX_TAGS })}</span></div>
             <div className="flex min-h-[2.75rem] flex-wrap items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-sm transition-colors focus-within:border-current" style={{ backgroundColor: theme.inputBg, borderColor: theme.border, color: theme.text }}>
-              {selectedTags.map((tag) => <span key={tag.toLocaleLowerCase()} className="inline-flex max-w-full items-center gap-1 rounded-full px-2 py-1 text-xs" style={{ backgroundColor: `${secondaryThemeColor}18`, border: `1px solid ${secondaryThemeColor}44`, color: secondaryThemeColor }}><span className="max-w-[15rem] truncate">{tag}</span><button type="button" className="rounded-full p-0.5 transition-opacity hover:opacity-70 focus:outline-none focus:ring-0" aria-label={`${t('biliup.tagRemove')}: ${tag}`} disabled={templateBusy} onClick={() => removeTag(tag)}><X size={12} /></button></span>)}
+              {selectedTags.map((tag) => <span key={tag.toLocaleLowerCase()} className="inline-flex max-w-full items-center gap-1 rounded-full px-2 py-1 text-xs" style={{ backgroundColor: `${secondaryThemeColor}18`, border: `1px solid ${secondaryThemeColor}44`, color: secondaryTextColor }}><span className="max-w-[15rem] truncate">{tag}</span><button type="button" className="rounded-full p-0.5 transition-opacity hover:opacity-70 focus:outline-none focus:ring-0" aria-label={`${t('biliup.tagRemove')}: ${tag}`} disabled={templateBusy} onClick={() => removeTag(tag)}><X size={12} /></button></span>)}
               <input value={tagInput} disabled={templateBusy || selectedTags.length >= BILIUP_MAX_TAGS} placeholder={selectedTags.length >= BILIUP_MAX_TAGS ? '' : t('biliup.tagPlaceholder')} onChange={(event) => setTagInput(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); addTagsFromInput(); } }} className="min-w-[10rem] flex-1 border-0 bg-transparent px-1 py-1 text-sm outline-none placeholder:opacity-50" />
             </div>
             <p className="opacity-70">{t('biliup.tagHint')}</p>
@@ -875,13 +878,13 @@ export const BiliupModal = memo(function BiliupModal({ language, isDarkMode, the
           </div>
           <span className="block opacity-70">{t('biliup.scheduleHint')}</span>
         </label>
-        <label className="space-y-1 text-xs"><span className="flex min-h-4 items-center gap-1">{t('biliup.field.tid')}<Tooltip content={t('biliup.tidHint')} placement="top" width={360} backgroundColor={isDarkMode ? 'rgba(17, 24, 39, 0.94)' : 'rgba(255, 255, 255, 0.96)'} borderColor={`${secondaryThemeColor}55`} textColor={theme.text}><span tabIndex={0} className="inline-flex h-4 w-4 cursor-help items-center justify-center rounded-full p-0 focus:outline-none" style={{ color: secondaryThemeColor }}><Info size={13} /></span></Tooltip></span>
+        <label className="space-y-1 text-xs"><span className="flex min-h-4 items-center gap-1">{t('biliup.field.tid')}<Tooltip content={t('biliup.tidHint')} placement="top" width={360} backgroundColor={isDarkMode ? 'rgba(17, 24, 39, 0.94)' : 'rgba(255, 255, 255, 0.96)'} borderColor={`${secondaryThemeColor}55`} textColor={theme.text}><span tabIndex={0} className="inline-flex h-4 w-4 cursor-help items-center justify-center rounded-full p-0 focus:outline-none" style={{ color: secondaryTextColor }}><Info size={13} /></span></Tooltip></span>
           <select className={singleLineInputClass} style={surface} disabled={templateBusy} value={draft.tid} onChange={(event) => set('tid', Number(event.target.value))}>
             {!BILIUP_TID_OPTIONS.some((option) => option.id === draft.tid) && <option value={draft.tid}>{t('biliup.tidCurrent', { id: draft.tid })}</option>}
             {BILIUP_TID_OPTIONS.map((option) => <option key={option.id} value={option.id}>{option.id} · {t(option.label)}</option>)}
           </select>
         </label>
-        <label className="space-y-1 text-xs"><span className="flex min-h-4 items-center gap-1">{t('biliup.field.limit')}<Tooltip content={t('biliup.limitHint')} placement="top" width={300} backgroundColor={isDarkMode ? 'rgba(17, 24, 39, 0.94)' : 'rgba(255, 255, 255, 0.96)'} borderColor={`${secondaryThemeColor}55`} textColor={theme.text}><span tabIndex={0} className="inline-flex h-4 w-4 cursor-help items-center justify-center rounded-full p-0 focus:outline-none" style={{ color: secondaryThemeColor }}><Info size={13} /></span></Tooltip></span>
+        <label className="space-y-1 text-xs"><span className="flex min-h-4 items-center gap-1">{t('biliup.field.limit')}<Tooltip content={t('biliup.limitHint')} placement="top" width={300} backgroundColor={isDarkMode ? 'rgba(17, 24, 39, 0.94)' : 'rgba(255, 255, 255, 0.96)'} borderColor={`${secondaryThemeColor}55`} textColor={theme.text}><span tabIndex={0} className="inline-flex h-4 w-4 cursor-help items-center justify-center rounded-full p-0 focus:outline-none" style={{ color: secondaryTextColor }}><Info size={13} /></span></Tooltip></span>
           <NumberInput language={language} integer min={1} max={32} className={singleLineInputClass} style={surface} disabled={templateBusy} value={draft.limit} onValueChange={(value) => set('limit', value)} />
         </label>
         <div className="text-xs space-y-1"><span className="block">{t('biliup.field.isOnlySelf')}</span>
@@ -896,7 +899,7 @@ export const BiliupModal = memo(function BiliupModal({ language, isDarkMode, the
           </div>
         </div>
         <button type="button" role="switch" aria-checked={draft.interactive === 1} aria-label={t('biliup.field.interactive')} disabled={templateBusy} onClick={() => set('interactive', draft.interactive === 1 ? 0 : 1)} className="flex min-h-[2.5rem] w-full items-center justify-between gap-2 self-end rounded-md border px-2.5 py-1.5 text-xs transition-colors disabled:opacity-50" style={{ backgroundColor: draft.interactive === 1 ? `${secondaryThemeColor}14` : theme.panelBgSubtle, borderColor: draft.interactive === 1 ? `${secondaryThemeColor}55` : theme.border, color: theme.text }}>
-          <span className="flex min-h-4 items-center gap-1 text-left">{t('biliup.field.interactive')}<Tooltip content={t('biliup.interactiveHint')} placement="top" width={300} backgroundColor={isDarkMode ? 'rgba(17, 24, 39, 0.94)' : 'rgba(255, 255, 255, 0.96)'} borderColor={`${secondaryThemeColor}55`} textColor={theme.text}><span tabIndex={0} className="inline-flex h-4 w-4 cursor-help items-center justify-center rounded-full p-0 focus:outline-none" style={{ color: secondaryThemeColor }}><Info size={13} /></span></Tooltip></span>
+          <span className="flex min-h-4 items-center gap-1 text-left">{t('biliup.field.interactive')}<Tooltip content={t('biliup.interactiveHint')} placement="top" width={300} backgroundColor={isDarkMode ? 'rgba(17, 24, 39, 0.94)' : 'rgba(255, 255, 255, 0.96)'} borderColor={`${secondaryThemeColor}55`} textColor={theme.text}><span tabIndex={0} className="inline-flex h-4 w-4 cursor-help items-center justify-center rounded-full p-0 focus:outline-none" style={{ color: secondaryTextColor }}><Info size={13} /></span></Tooltip></span>
           <span className="shrink-0 opacity-70">{draft.interactive === 1 ? t('biliup.yes') : t('biliup.no')}</span>
         </button>
         <div className="grid grid-cols-1 gap-4 sm:col-span-2 sm:grid-cols-2">
@@ -908,7 +911,7 @@ export const BiliupModal = memo(function BiliupModal({ language, isDarkMode, the
           </div>
           <label className="space-y-1 text-xs"><span className="inline-flex items-baseline gap-1.5">{t('biliup.field.source')}{requiredFields.includes('source') && <span className="text-[0.6875rem] text-red-500">{t('input.required')}</span>}</span><input className={singleLineInputClass} style={{ ...surface, opacity: draft.copyright === 2 ? 1 : 0.5 }} disabled={templateBusy || draft.copyright !== 2} value={draft.source} onChange={(event) => set('source', event.target.value)} /></label>
         </div>
-        <label className="space-y-1 text-xs"><span className="flex min-h-4 items-center gap-1">{t('biliup.field.line')}<Tooltip content={t('biliup.lineHint')} placement="top" width={300} backgroundColor={isDarkMode ? 'rgba(17, 24, 39, 0.94)' : 'rgba(255, 255, 255, 0.96)'} borderColor={`${secondaryThemeColor}55`} textColor={theme.text}><span tabIndex={0} className="inline-flex h-4 w-4 cursor-help items-center justify-center rounded-full p-0 focus:outline-none" style={{ color: secondaryThemeColor }}><Info size={13} /></span></Tooltip></span>
+        <label className="space-y-1 text-xs"><span className="flex min-h-4 items-center gap-1">{t('biliup.field.line')}<Tooltip content={t('biliup.lineHint')} placement="top" width={300} backgroundColor={isDarkMode ? 'rgba(17, 24, 39, 0.94)' : 'rgba(255, 255, 255, 0.96)'} borderColor={`${secondaryThemeColor}55`} textColor={theme.text}><span tabIndex={0} className="inline-flex h-4 w-4 cursor-help items-center justify-center rounded-full p-0 focus:outline-none" style={{ color: secondaryTextColor }}><Info size={13} /></span></Tooltip></span>
           <div className="flex min-w-0 gap-2">
             <select className={`${singleLineInputClass} min-w-0 flex-1`} style={surface} disabled={templateBusy} value={draft.line} onChange={(event) => set('line', event.target.value)}>
               {biliupLines.map((line) => <option key={line} value={line}>{line || t('biliup.default')}</option>)}
@@ -917,10 +920,10 @@ export const BiliupModal = memo(function BiliupModal({ language, isDarkMode, the
           </div>
           {lineTests && <div className="space-y-1 rounded-md border p-2 text-[0.6875rem]" style={{ borderColor: theme.border, backgroundColor: theme.panelBgSubtle }}>
             <p className="opacity-70">{t('biliup.lineTestHint')}</p>
-            {lineTests.map((result) => <div key={result.name} className="flex items-center justify-between gap-2"><span>{result.name}</span><span style={{ color: result.ok ? secondaryThemeColor : theme.textMuted }}>{result.ok ? `✓ ${result.status ?? 0} · ${result.elapsedMs ?? 0} ms` : `✕ ${t(result.error === 'tls' ? 'biliup.lineTestTls' : 'biliup.lineTestNetwork')}`}</span></div>)}
+            {lineTests.map((result) => <div key={result.name} className="flex items-center justify-between gap-2"><span>{result.name}</span><span style={{ color: result.ok ? secondaryTextColor : theme.textMuted }}>{result.ok ? `✓ ${result.status ?? 0} · ${result.elapsedMs ?? 0} ms` : `✕ ${t(result.error === 'tls' ? 'biliup.lineTestTls' : 'biliup.lineTestNetwork')}`}</span></div>)}
           </div>}
         </label>
-        <label className="text-xs space-y-1"><span className="flex min-h-4 items-center gap-1">{t('biliup.field.submit')}<Tooltip content={t('biliup.submitHint')} placement="top" width={300} backgroundColor={isDarkMode ? 'rgba(17, 24, 39, 0.94)' : 'rgba(255, 255, 255, 0.96)'} borderColor={`${secondaryThemeColor}55`} textColor={theme.text}><span tabIndex={0} className="inline-flex h-4 w-4 cursor-help items-center justify-center rounded-full p-0 focus:outline-none" style={{ color: secondaryThemeColor }}><Info size={13} /></span></Tooltip></span><select className={singleLineInputClass} style={surface} disabled={templateBusy} value={draft.submit} onChange={(event) => set('submit', event.target.value as BiliupTemplate['submit'])}>
+        <label className="text-xs space-y-1"><span className="flex min-h-4 items-center gap-1">{t('biliup.field.submit')}<Tooltip content={t('biliup.submitHint')} placement="top" width={300} backgroundColor={isDarkMode ? 'rgba(17, 24, 39, 0.94)' : 'rgba(255, 255, 255, 0.96)'} borderColor={`${secondaryThemeColor}55`} textColor={theme.text}><span tabIndex={0} className="inline-flex h-4 w-4 cursor-help items-center justify-center rounded-full p-0 focus:outline-none" style={{ color: secondaryTextColor }}><Info size={13} /></span></Tooltip></span><select className={singleLineInputClass} style={surface} disabled={templateBusy} value={draft.submit} onChange={(event) => set('submit', event.target.value as BiliupTemplate['submit'])}>
           <option value="app">app</option></select></label>
       </div>
       <label className="block text-xs space-y-1"><span>{t('biliup.field.desc')}</span><textarea rows={3} className={`${inputClass} my-[3px]`} style={surface} disabled={templateBusy} value={draft.desc} onChange={(event) => set('desc', event.target.value)} /></label>
@@ -935,7 +938,7 @@ export const BiliupModal = memo(function BiliupModal({ language, isDarkMode, the
           <button type="button" className={`${buttonClass} w-full !rounded-full py-2.5`} style={primaryButtonStyle} disabled={busy || !biliup.loaded} onClick={() => void perform(async () => {
             await saveDraft();
           })}>{t('biliup.saveTemplate')}</button>
-          {saved && <p className="text-center text-xs" style={{ color: secondaryThemeColor }}>{t('biliup.saved')}</p>}
+          {saved && <p className="text-center text-xs" style={{ color: secondaryTextColor }}>{t('biliup.saved')}</p>}
         </div>
       </div>
       </div>}
@@ -976,7 +979,7 @@ export const BiliupModal = memo(function BiliupModal({ language, isDarkMode, the
       <section className="flex w-full max-w-2xl max-h-[86vh] flex-col overflow-hidden rounded-[26px] border shadow-2xl" style={{ background: `linear-gradient(180deg, ${theme.panelBgElevated} 0%, ${theme.panelBg} 100%)`, borderColor: `${secondaryThemeColor}44`, color: theme.text }} onMouseDown={(event) => event.stopPropagation()}>
         <header className="flex flex-none items-start justify-between gap-4 border-b px-6 py-5" style={{ borderColor: theme.border, backgroundColor: isDarkMode ? `${themeColor}10` : `${themeColor}06` }}>
           <div className="flex min-w-0 items-start gap-3">
-            <span className="mt-0.5 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl" style={{ backgroundColor: `${secondaryThemeColor}18`, border: `1px solid ${secondaryThemeColor}35`, color: secondaryThemeColor }}><Upload size={18} /></span>
+            <span className="mt-0.5 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl" style={{ backgroundColor: `${secondaryThemeColor}18`, border: `1px solid ${secondaryThemeColor}35`, color: secondaryTextColor }}><Upload size={18} /></span>
             <div className="min-w-0">
               <h3 id="biliup-upload-confirm-title" className="text-xl font-semibold">{t(uploadConfirmation.mode === 'new' ? 'biliup.uploadConfirmTitle' : 'biliup.appendConfirmTitle')}</h3>
               <p className="mt-1 text-sm" style={{ color: theme.textMuted }}>{t(uploadConfirmation.mode === 'new' ? 'biliup.uploadConfirm' : 'biliup.appendConfirm')}</p>
@@ -986,7 +989,7 @@ export const BiliupModal = memo(function BiliupModal({ language, isDarkMode, the
         </header>
         <div className="min-h-0 space-y-4 overflow-y-auto p-6">
           <div className="rounded-2xl border p-4" style={{ borderColor: `${secondaryThemeColor}35`, backgroundColor: `${secondaryThemeColor}${isDarkMode ? '0c' : '06'}` }}>
-            <div className="mb-3 flex items-center gap-2 text-sm font-semibold" style={{ color: secondaryThemeColor }}><span className="inline-flex h-6 w-6 items-center justify-center rounded-full" style={{ backgroundColor: `${secondaryThemeColor}20` }}><Check size={13} /></span>{t('biliup.uploadConfirmConfig')}</div>
+            <div className="mb-3 flex items-center gap-2 text-sm font-semibold" style={{ color: secondaryTextColor }}><span className="inline-flex h-6 w-6 items-center justify-center rounded-full" style={{ backgroundColor: `${secondaryThemeColor}20` }}><Check size={13} /></span>{t('biliup.uploadConfirmConfig')}</div>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {confirmationDetails.map((item) => <div key={item.label} className={item.wide ? 'sm:col-span-2' : ''}>
                 <div className="mb-1 text-xs" style={{ color: theme.textMuted }}>{item.label}</div>
@@ -995,7 +998,7 @@ export const BiliupModal = memo(function BiliupModal({ language, isDarkMode, the
             </div>
           </div>
           <div className="rounded-2xl border p-4" style={{ borderColor: theme.border, backgroundColor: theme.cardBg }}>
-            <div className="mb-3 flex items-center gap-2 text-sm font-semibold"><Upload size={15} style={{ color: secondaryThemeColor }} />{t(uploadConfirmation.mode === 'new' ? 'biliup.uploadConfirmFile' : 'biliup.appendFiles')}</div>
+            <div className="mb-3 flex items-center gap-2 text-sm font-semibold"><Upload size={15} style={{ color: secondaryTextColor }} />{t(uploadConfirmation.mode === 'new' ? 'biliup.uploadConfirmFile' : 'biliup.appendFiles')}</div>
             <div className="whitespace-pre-wrap rounded-xl border px-3 py-3 text-sm leading-6 break-all font-mono" style={{ backgroundColor: theme.inputBg, borderColor: theme.border, color: theme.text }}>{uploadConfirmation.filePaths.map((path) => path).join('\n')}</div>
           </div>
         </div>

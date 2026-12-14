@@ -30,7 +30,7 @@ export function NumberInput({ value, onValueChange, min = -Infinity, max = Infin
   });
   const accent = 'var(--podchat-accent, currentColor)';
   const stepperStyle = {
-    color: accent,
+    color: `var(--pomchat-number-spin-color, ${accent})`,
     borderColor: `color-mix(in srgb, ${accent} 33%, transparent)`,
     backgroundColor: `color-mix(in srgb, ${accent} 9%, transparent)`,
   } as React.CSSProperties;

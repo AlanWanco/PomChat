@@ -1,5 +1,6 @@
 import type { CSSProperties, HTMLAttributes, ReactNode } from 'react';
 import { X } from 'lucide-react';
+import { getSecondaryTextColor } from '../../theme';
 
 type Props = HTMLAttributes<HTMLDivElement> & {
   theme: { panelBgElevated: string; panelBg: string; border: string; text: string; textMuted: string };
@@ -28,7 +29,7 @@ export function SettingsDialogPanel({
     <div {...props} className={`flex flex-col w-full max-w-[45rem] max-h-[85dvh] overflow-hidden rounded-[28px] border shadow-2xl ${className}`} style={panelStyle}>
       <header className="flex shrink-0 items-start justify-between gap-4 border-b px-6 py-5" style={{ borderColor: theme.border, backgroundColor: isDarkMode ? `${themeColor}10` : `${themeColor}06` }}>
         <div className="min-w-0">
-          <div className="mb-2 inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-medium" style={{ backgroundColor: `${accent}14`, color: accent, border: `1px solid ${accent}24` }}>
+          <div className="mb-2 inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-medium" style={{ backgroundColor: `${accent}14`, color: getSecondaryTextColor(accent, isDarkMode), border: `1px solid ${accent}24` }}>
             {badge}
           </div>
           <h2 className="text-xl font-semibold">{title}</h2>

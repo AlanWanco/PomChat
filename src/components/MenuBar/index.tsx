@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { Save, FolderOpen, Plus, Download, ChevronDown, Music, Subtitles, XCircle, Undo2, Redo2, Settings, Upload } from 'lucide-react';
+import { Save, FolderOpen, Plus, Download, Music, Subtitles, XCircle, Undo2, Redo2, Settings, Upload } from 'lucide-react';
 import { translate, type Language } from '../../i18n';
-import { createThemeTokens } from '../../theme';
+import { createThemeTokens, getSecondaryTextColor, rgba, type ThemeTokens } from '../../theme';
 
 import { useBiliupActions } from '../BiliupContext';
 
@@ -39,6 +39,47 @@ interface MenuBarProps {
   onOpenAbout: () => void;
   onOpenStyleManager: () => void;
   onOpenGlobalSettings: () => void;
+}
+
+function MenuPopup({ theme, className, children }: {
+  theme: ThemeTokens;
+  className: string;
+  children: React.ReactNode;
+}) {
+  const [indicator, setIndicator] = useState<{ top: number; height: number; color: string } | null>(null);
+
+  const highlight = (event: React.PointerEvent<HTMLDivElement> | React.FocusEvent<HTMLDivElement>) => {
+    const item = (event.target as Element).closest('button');
+    if (!item) return;
+    if (item.disabled) {
+      setIndicator(null);
+      return;
+    }
+    const top = item.offsetTop;
+    const height = item.offsetHeight;
+    const color = getComputedStyle(item).color;
+    setIndicator(previous => previous?.top === top && previous.height === height && previous.color === color
+      ? previous : { top, height, color });
+  };
+
+  return (
+    <div data-menu-popup="true"
+      className={`absolute top-full z-50 mt-1 max-h-[calc(100dvh-3rem)] overflow-y-auto rounded-2xl border p-1.5 shadow-xl custom-scrollbar motion-safe:animate-menu-open ${className}`}
+      style={{ backgroundColor: theme.panelBgElevated, borderColor: theme.border }}
+      onPointerOver={highlight}
+      onPointerLeave={() => setIndicator(null)}
+      onFocus={highlight}
+      onBlur={event => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setIndicator(null);
+      }}
+    >
+      {indicator && (
+        <span aria-hidden="true" className="pointer-events-none absolute inset-x-1.5 top-0 rounded-[10px] bg-current/10 motion-safe:transition-[transform,height,color] motion-safe:duration-150 motion-safe:ease-out"
+          style={{ transform: `translateY(${indicator.top}px)`, height: indicator.height, color: indicator.color }} />
+      )}
+      {children}
+    </div>
+  );
 }
 
 export function MenuBar({
@@ -80,6 +121,7 @@ export function MenuBar({
   const biliup = useBiliupActions();
   const t = (key: string) => translate(language, key);
   const uiTheme = createThemeTokens(themeColor, isDarkMode);
+  const secondaryTextColor = getSecondaryTextColor(secondaryThemeColor, isDarkMode);
 
   const textClass = isDarkMode ? 'text-gray-300' : 'text-gray-600';
   const hoverClass = isDarkMode ? 'hover:text-white' : 'hover:text-gray-900';
@@ -132,7 +174,11 @@ export function MenuBar({
   };
 
   return (
-    <div onKeyDown={handleMenuKeyDown} className={`h-10 border-b flex items-center justify-between px-2 shrink-0 z-50 relative ${textClass}`} style={{ backgroundColor: uiTheme.toolbarBg, borderColor: uiTheme.border }}>
+    <div onKeyDown={handleMenuKeyDown} className={`h-10 border-b flex items-center justify-between px-2 shrink-0 z-50 relative ${textClass}`} style={{
+      backgroundColor: uiTheme.toolbarBg,
+      borderColor: uiTheme.border,
+      boxShadow: `0 3px 10px -3px ${isDarkMode ? rgba(secondaryThemeColor, 0.24) : 'rgb(0 0 0 / 12%)'}`,
+    }}>
       <div className="flex items-center gap-1">
         {/* App Title */}
         <button
@@ -159,68 +205,59 @@ export function MenuBar({
           </button>
           
           {activeMenu === 'file' && (
-            <div data-menu-popup="true" className="absolute top-full left-0 mt-1 w-48 rounded shadow-xl border py-1 z-50" style={{ backgroundColor: uiTheme.panelBgElevated, borderColor: uiTheme.border }}>
-              <button onClick={() => executeAction(onNewProject)} className={`w-full text-left px-4 py-2 text-sm flex items-center gap-2 ${hoverClass}`}>
+            <MenuPopup theme={uiTheme} className="left-0 w-56 origin-top-left">
+              <button onClick={() => executeAction(onNewProject)}>
                 <Plus size={14} /> {t('menu.newProject')}
               </button>
-              <button onClick={() => executeAction(onOpenProject)} className={`w-full text-left px-4 py-2 text-sm flex items-center gap-2 ${hoverClass}`}>
+              <button onClick={() => executeAction(onOpenProject)}>
                 <FolderOpen size={14} /> {t('menu.openProject')}
               </button>
-              <button onClick={() => executeAction(onImportProjectSettings)} disabled={!projectPath || isWebMode} className={`w-full text-left px-4 py-2 text-sm flex items-center gap-2 ${hoverClass} ${(!projectPath || isWebMode) && 'opacity-50 cursor-not-allowed'}`}>
+              <button onClick={() => executeAction(onImportProjectSettings)} disabled={!projectPath || isWebMode}>
                 <FolderOpen size={14} /> {t('menu.importProjectSettings')}
               </button>
-              <div className={`my-1 border-t ${isDarkMode ? 'border-gray-700' : 'border-gray-200'}`}></div>
+              <div className="mx-2 my-1 border-t" style={{ borderColor: uiTheme.border }} />
               <button 
                 onClick={() => executeAction(onSetAudio)} 
                 disabled={!projectPath}
-                className={`w-full text-left px-4 py-2 text-sm flex items-center gap-2 ${hoverClass} ${!projectPath && 'opacity-50 cursor-not-allowed'}`}
               >
                 <Music size={14} /> {t('menu.importAudio')}
               </button>
               <button 
                 onClick={() => executeAction(onSetSubtitle)} 
                 disabled={!projectPath}
-                className={`w-full text-left px-4 py-2 text-sm flex items-center gap-2 ${hoverClass} ${!projectPath && 'opacity-50 cursor-not-allowed'}`}
               >
                 <Subtitles size={14} /> {t('menu.importSubtitleOverwrite')}
               </button>
-              <div className={`my-1 border-t ${isDarkMode ? 'border-gray-700' : 'border-gray-200'}`}></div>
+              <div className="mx-2 my-1 border-t" style={{ borderColor: uiTheme.border }} />
               <button 
                 onClick={() => executeAction(onClearAudio)} 
                 disabled={!projectPath}
-                className={`w-full text-left px-4 py-2 text-sm flex items-center gap-2 transition-colors ${!projectPath && 'opacity-50 cursor-not-allowed'}`}
-                style={{ color: secondaryThemeColor }}
-                onMouseEnter={(e) => { if (projectPath) e.currentTarget.style.backgroundColor = `${secondaryThemeColor}14`; }}
-                onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = 'transparent'; }}
+                style={{ color: secondaryTextColor }}
               >
                 <XCircle size={14} /> {t('menu.clearAudio')}
               </button>
               <button 
                 onClick={() => executeAction(onClearSubtitle)} 
                 disabled={!projectPath}
-                className={`w-full text-left px-4 py-2 text-sm flex items-center gap-2 transition-colors ${!projectPath && 'opacity-50 cursor-not-allowed'}`}
-                style={{ color: secondaryThemeColor }}
-                onMouseEnter={(e) => { if (projectPath) e.currentTarget.style.backgroundColor = `${secondaryThemeColor}14`; }}
-                onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = 'transparent'; }}
+                style={{ color: secondaryTextColor }}
               >
                 <XCircle size={14} /> {t('menu.clearSubtitle')}
               </button>
-              <div className={`my-1 border-t ${isDarkMode ? 'border-gray-700' : 'border-gray-200'}`}></div>
+              <div className="mx-2 my-1 border-t" style={{ borderColor: uiTheme.border }} />
               <button 
                 onClick={() => executeAction(onSaveProject)} 
                 disabled={!projectPath}
-                className={`w-full text-left px-4 py-2 text-sm flex items-center gap-2 ${hoverClass} ${!projectPath && 'opacity-50 cursor-not-allowed'}`}
               >
                 <Save size={14} /> {t('menu.saveProject')}
               </button>
               <button 
                 onClick={() => executeAction(onCloseProject)} 
                 disabled={!projectPath}
-                className={`w-full text-left px-4 py-2 text-sm flex items-center gap-2 text-red-500 hover:bg-red-500/10 ${!projectPath && 'opacity-50 cursor-not-allowed'}`}
+                className="text-red-500"
               >
                 <XCircle size={14} /> {t('menu.closeProject')}
               </button>
-            </div>
+            </MenuPopup>
           )}
         </div>
 
@@ -236,22 +273,20 @@ export function MenuBar({
           </button>
 
           {activeMenu === 'edit' && (
-            <div data-menu-popup="true" className="absolute top-full left-0 mt-1 w-48 rounded shadow-xl border py-1 z-50" style={{ backgroundColor: uiTheme.panelBgElevated, borderColor: uiTheme.border }}>
+            <MenuPopup theme={uiTheme} className="left-0 w-48 origin-top-left">
               <button
                 onClick={() => executeAction(onUndo)}
                 disabled={!canUndo}
-                className={`w-full text-left px-4 py-2 text-sm flex items-center gap-2 ${hoverClass} ${!canUndo ? 'opacity-50 cursor-not-allowed' : ''}`}
               >
                 <Undo2 size={14} /> {t('menu.undo')}
               </button>
               <button
                 onClick={() => executeAction(onRedo)}
                 disabled={!canRedo}
-                className={`w-full text-left px-4 py-2 text-sm flex items-center gap-2 ${hoverClass} ${!canRedo ? 'opacity-50 cursor-not-allowed' : ''}`}
               >
                 <Redo2 size={14} /> {t('menu.redo')}
               </button>
-            </div>
+            </MenuPopup>
           )}
         </div>
 
@@ -267,50 +302,44 @@ export function MenuBar({
           </button>
 
           {activeMenu === 'subtitle' && (
-            <div data-menu-popup="true" className="absolute top-full left-0 mt-1 w-56 rounded shadow-xl border py-1 z-50" style={{ backgroundColor: uiTheme.panelBgElevated, borderColor: uiTheme.border }}>
+            <MenuPopup theme={uiTheme} className="left-1/2 w-56 -translate-x-1/2 origin-top sm:left-0 sm:translate-x-0 sm:origin-top-left">
               <button
                 onClick={() => executeAction(onAddSubtitle)}
                 disabled={!projectPath}
-                className={`w-full text-left px-4 py-2 text-sm flex items-center gap-2 ${hoverClass} ${!projectPath && 'opacity-50 cursor-not-allowed'}`}
               >
                 <Plus size={14} /> {t('menu.addSubtitle')}
               </button>
               <button
                 onClick={() => executeAction(onIncrementalImportSubtitle)}
                 disabled={!projectPath}
-                className={`w-full text-left px-4 py-2 text-sm flex items-center gap-2 ${hoverClass} ${!projectPath && 'opacity-50 cursor-not-allowed'}`}
               >
                 <Subtitles size={14} /> {t('menu.importSubtitleIncremental')}
               </button>
               <button
                 onClick={() => executeAction(onImportPresets)}
                 disabled={!projectPath}
-                className={`w-full text-left px-4 py-2 text-sm flex items-center gap-2 ${hoverClass} ${!projectPath && 'opacity-50 cursor-not-allowed'}`}
               >
                 <FolderOpen size={14} /> {t('menu.importPresets')}
               </button>
               <button
                 onClick={() => executeAction(onExportPresets)}
                 disabled={!projectPath}
-                className={`w-full text-left px-4 py-2 text-sm flex items-center gap-2 ${hoverClass} ${!projectPath && 'opacity-50 cursor-not-allowed'}`}
               >
                 <Download size={14} /> {t('menu.exportPresets')}
               </button>
               <button
                 onClick={() => executeAction(onSortSubtitles)}
                 disabled={!projectPath}
-                className={`w-full text-left px-4 py-2 text-sm flex items-center gap-2 ${hoverClass} ${!projectPath && 'opacity-50 cursor-not-allowed'}`}
               >
                 <Subtitles size={14} /> {t('menu.sortSubtitles')}
               </button>
               <button
                 onClick={() => executeAction(onOpenStyleManager)}
                 disabled={!projectPath}
-                className={`w-full text-left px-4 py-2 text-sm flex items-center gap-2 ${hoverClass} ${!projectPath && 'opacity-50 cursor-not-allowed'}`}
               >
                 <Settings size={14} /> {t('menu.styleManager')}
               </button>
-            </div>
+            </MenuPopup>
           )}
         </div>
 
@@ -318,29 +347,29 @@ export function MenuBar({
         <div className="relative">
           <button 
             data-menu-trigger="export" aria-haspopup="true" aria-expanded={activeMenu === 'export'} onClick={(e) => toggleMenu(e, 'export')}
-            className={`px-3 py-1 text-sm rounded transition-colors flex items-center gap-1 ${activeMenu === 'export' ? '' : hoverClass}`}
+            className={`px-3 py-1 text-sm rounded transition-colors ${activeMenu === 'export' ? '' : hoverClass}`}
             onMouseEnter={(e) => { if (activeMenu !== 'export') (e.currentTarget.style.backgroundColor = uiTheme.hoverBg); }}
             onMouseLeave={(e) => { if (activeMenu !== 'export') e.currentTarget.style.backgroundColor = 'transparent'; }}
             style={activeMenu === 'export' ? activeMenuStyle : undefined}
           >
-            {t('menu.export')} <ChevronDown size={12} />
+            {t('menu.export')}
           </button>
           
           {activeMenu === 'export' && (
-            <div data-menu-popup="true" className="absolute top-full left-0 mt-1 w-52 rounded shadow-xl border py-1 z-50" style={{ backgroundColor: uiTheme.panelBgElevated, borderColor: uiTheme.border }}>
-              <button onClick={() => executeAction(biliup.open)} disabled={isWebMode} className={`w-full text-left px-4 py-2 text-sm flex items-center gap-2 ${hoverClass} disabled:opacity-50`}>
+            <MenuPopup theme={uiTheme} className="right-0 w-52 origin-top-right sm:right-auto sm:left-0 sm:origin-top-left">
+              <button onClick={() => executeAction(biliup.open)} disabled={isWebMode}>
                 <Upload size={14} /> {t('biliup.settings')}
               </button>
-              <button onClick={() => executeAction(onExportAss)} disabled={!projectPath} className={`w-full text-left px-4 py-2 text-sm flex items-center gap-2 ${hoverClass} ${!projectPath ? 'opacity-50 cursor-not-allowed' : ''}`}>
+              <button onClick={() => executeAction(onExportAss)} disabled={!projectPath}>
                 <Subtitles size={14} /> {t('menu.exportAss')}
               </button>
-              <button onClick={() => executeAction(onExportConfig)} disabled={!projectPath} className={`w-full text-left px-4 py-2 text-sm flex items-center gap-2 ${hoverClass} ${!projectPath ? 'opacity-50 cursor-not-allowed' : ''}`}>
+              <button onClick={() => executeAction(onExportConfig)} disabled={!projectPath}>
                 <Download size={14} /> {t('menu.exportConfig')}
               </button>
-              <button onClick={() => executeAction(onExportVideo)} disabled={isWebMode} title={isWebMode ? t('welcome.webMode') : undefined} className={`w-full text-left px-4 py-2 text-sm flex items-center gap-2 transition-colors ${hoverClass} ${isWebMode ? 'opacity-50 cursor-not-allowed' : ''}`} style={{ color: secondaryThemeColor }} onMouseEnter={(e) => { if (!isWebMode) e.currentTarget.style.backgroundColor = uiTheme.hoverBg; }} onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = 'transparent'; }}>
+              <button onClick={() => executeAction(onExportVideo)} disabled={isWebMode} title={isWebMode ? t('welcome.webMode') : undefined} style={{ color: secondaryTextColor }}>
                 <Download size={14} /> <span>{t('menu.exportVideo')}</span>
               </button>
-            </div>
+            </MenuPopup>
           )}
         </div>
       </div>
@@ -350,7 +379,7 @@ export function MenuBar({
         <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 max-w-[40%] px-4 pointer-events-none">
           <div 
             className="text-xs truncate text-center"
-            style={{ color: secondaryThemeColor }}
+            style={{ color: secondaryTextColor }}
             title={assPath || projectPath || ''}
           >
             {assPath || projectPath}

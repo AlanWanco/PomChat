@@ -20,15 +20,15 @@ import { ExportModal } from './components/ExportModal';
 import { AboutModal, type UpdateCheckResult } from './components/AboutModal';
 import { StyleManagerModal } from './components/StyleManagerModal';
 import { BubbleSnapshotModal } from './components/BubbleSnapshotModal';
-import { ChatAnnotationBubble, ChatMessageBubble, computeInterruptedMessageRows, computeSimpleMessageRows, extractMarkdownImageLinks, getItemsAfterLastClear, replaceMarkdownImageLinkSrcAt, replaceMarkdownImageLinkSrcs } from './components/chat/SharedChatBubbles';
+import { ChatAnnotationBubble, ChatMessageBubble, computeInterruptedMessageRows, computeSimpleMessageRows, extractMarkdownImageLinks, getActiveBubbleItems, replaceMarkdownImageLinkSrcAt, replaceMarkdownImageLinkSrcs } from './components/chat/SharedChatBubbles';
 import { getBubbleAnimationWindow, getBubbleMotionState } from './components/chat/SharedChatBubbles';
 import { HistoryController, MediaUrlRegistry, usesNativeTextUndo } from './history/HistoryController';
 import { useLiveState } from './hooks/useLiveState';
 import { useAssSubtitle, parseSubtitleSource } from './hooks/useAssSubtitle';
 import { translate, type Language } from './i18n';
-import { createThemeTokens, rgba } from './theme';
+import { createThemeTokens, getSecondaryThemeColor, getSecondaryTextColor, rgba } from './theme';
 import { buildFontFaceCss, createFontPresetFamilyName, findMatchingFontPresetId, formatFontFamilyValue, replaceFontPresetFamilyReferences, withCjkFontFallback, type FontPresetMap } from './fontPresets';
-import { Camera, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Settings, X } from 'lucide-react';
+import { Camera, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Redo2, Settings, Undo2, X } from 'lucide-react';
 import { Tooltip } from './components/ui/Tooltip';
 import type { BackgroundSlideItem } from './remotion/types';
 import { AudioVizAsset } from './remotion/AudioVizAsset';
@@ -1372,11 +1372,12 @@ function areAnyImportGroupOptionsEnabled(group: Record<string, boolean>) {
   return Object.values(group).some(Boolean);
 }
 
-function WorkspaceSidebar({ open, side, width, borderColor, children }: {
+function WorkspaceSidebar({ open, side, width, borderColor, shadowColor, children }: {
   open: boolean;
   side: 'left' | 'right';
   width: number;
   borderColor: string;
+  shadowColor: string;
   children: React.ReactNode;
 }) {
   const panel = useRef<HTMLDivElement>(null);
@@ -1446,9 +1447,14 @@ function WorkspaceSidebar({ open, side, width, borderColor, children }: {
 
   if (!open && !mounted) return null;
   return (
-    <div ref={panel} inert={!open} style={{ width, borderColor }}
-      className={`relative isolate h-full shrink-0 overflow-hidden shadow-md ${side === 'left' ? 'first:z-10 rounded-r-xl border-r' : 'rounded-l-xl border-l'}`}>
+    <div ref={panel} inert={!open} style={{
+      width,
+      boxShadow: `${side === 'left' ? 4 : -4}px 3px 12px -3px ${shadowColor}`,
+    }}
+      className={`relative z-20 h-full shrink-0 overflow-hidden ${side === 'left' ? 'first:z-21 rounded-r-xl pr-px' : 'rounded-l-xl pl-px'}`}>
       {children}
+      <div aria-hidden="true" style={{ borderColor }}
+        className={`pointer-events-none absolute inset-y-0 z-20 w-(--radius-xl) border-y ${side === 'left' ? 'right-0 rounded-r-xl border-r' : 'left-0 rounded-l-xl border-l'}`} />
     </div>
   );
 }
@@ -2838,11 +2844,13 @@ const [previewScale, setPreviewScale] = useState(1);
   const language = (config.language || 'zh-CN') as Language;
   const t = useCallback((key: string, vars?: Record<string, string | number>) => translate(language, key, vars), [language]);
   const themeColor = themeColorState || (isDarkMode ? DARK_THEME_DEFAULT : LIGHT_THEME_DEFAULT);
-  const secondaryThemeColor = secondaryThemeColorState || SECONDARY_THEME_DEFAULT;
+  const secondaryPreset = secondaryThemeColorState || SECONDARY_THEME_DEFAULT;
+  const secondaryThemeColor = getSecondaryThemeColor(secondaryPreset, isDarkMode);
   useEffect(() => {
     biliup.setAppearance({ language, isDarkMode, themeColor, secondaryThemeColor });
   }, [biliup.setAppearance, language, isDarkMode, themeColor, secondaryThemeColor]);
   const uiTheme = createThemeTokens(themeColor, isDarkMode);
+  const secondaryTextColor = getSecondaryTextColor(secondaryThemeColor, isDarkMode);
   const appBackground = isDarkMode
     ? `linear-gradient(180deg, ${uiTheme.appBg} 0%, ${uiTheme.appBg} 74%, ${secondaryThemeColor}14 100%)`
     : `linear-gradient(180deg, ${uiTheme.appBg} 0%, ${uiTheme.appBg} 78%, ${secondaryThemeColor}12 100%)`;
@@ -3377,12 +3385,16 @@ const [previewScale, setPreviewScale] = useState(1);
   useEffect(() => {
     const root = document.documentElement;
     const previousAccent = root.style.getPropertyValue('--podchat-accent');
+    const previousSpinColor = root.style.getPropertyValue('--pomchat-number-spin-color');
     root.style.setProperty('--podchat-accent', secondaryThemeColor);
+    root.style.setProperty('--pomchat-number-spin-color', secondaryTextColor);
     return () => {
       if (previousAccent) root.style.setProperty('--podchat-accent', previousAccent);
       else root.style.removeProperty('--podchat-accent');
+      if (previousSpinColor) root.style.setProperty('--pomchat-number-spin-color', previousSpinColor);
+      else root.style.removeProperty('--pomchat-number-spin-color');
     };
-  }, [secondaryThemeColor]);
+  }, [secondaryThemeColor, secondaryTextColor]);
 
   useEffect(() => {
     if (!window.electron || !hasHydratedElectronConfigRef.current) return;
@@ -7968,16 +7980,35 @@ const [previewScale, setPreviewScale] = useState(1);
 
   const textClass = isDarkMode ? "text-white" : "text-gray-900";
   const canvasBg = isDarkMode ? "bg-[#111]" : "bg-gray-200/50";
+  const sidebarBorder = `color-mix(in srgb, ${uiTheme.text} ${isDarkMode ? 36 : 30}%, ${uiTheme.panelBgElevated})`;
+  const workspaceShadow = isDarkMode ? rgba(secondaryThemeColor, 0.3) : 'rgb(0 0 0 / 14%)';
   const dividerClass = 'relative z-40 w-1 -mx-0.5 h-full cursor-col-resize shrink-0';
   const defaultExportRange = getDefaultExportRange();
   const previewRenderTime = useMemo(() => {
     const fps = Math.max(1, config.fps || 60);
     return Math.round(currentTime * fps) / fps;
   }, [currentTime, config.fps]);
-  const previewSubtitles = useMemo(
-    () => [...subtitles].sort((a, b) => a.start - b.start || a.end - b.end),
-    [subtitles]
-  );
+  const previewSubtitles = useMemo(() => {
+    const defaultAnimationStyle = config.chatLayout?.animationStyle || 'rise';
+    return subtitles
+      .filter((item) => item.visible !== false && config.speakers[item.speakerId])
+      .sort((a, b) => a.start - b.start || a.end - b.end)
+      .map((item) => {
+        const speaker = config.speakers[item.speakerId];
+        const animationStyle = speaker.type === 'annotation'
+          ? (speaker.style?.animationStyle || defaultAnimationStyle)
+          : defaultAnimationStyle;
+        return {
+          ...item,
+          ...getBubbleAnimationWindow({
+            start: item.start,
+            end: item.end,
+            animationStyle,
+            animationDuration: config.chatLayout?.animationDuration ?? 0.2,
+          }),
+        };
+      });
+  }, [subtitles, config.speakers, config.chatLayout?.animationStyle, config.chatLayout?.animationDuration]);
   const visibleBackgroundSlides = backgroundSlides.filter((slide: BackgroundSlideItem) => {
     if (slide.visible === false) return false;
     const animationDuration = slide.animationDuration ?? 0.24;
@@ -7993,42 +8024,18 @@ const [previewScale, setPreviewScale] = useState(1);
   const backgroundSlidesAboveChat = visibleBackgroundSlides
     .filter((slide: BackgroundSlideItem) => slide.layer === 'overlay')
     .sort((a: BackgroundSlideItem, b: BackgroundSlideItem) => (a.overlayOrder ?? 0) - (b.overlayOrder ?? 0));
-  const appearedBubbleItems = useMemo(() => previewSubtitles.filter((item) => {
-    if (item.visible === false) return false;
-    const speaker = config.speakers[item.speakerId];
-    if (!speaker) return false;
-    const animationStyle = speaker.type === 'annotation'
-      ? (speaker.style?.animationStyle || config.chatLayout?.animationStyle || 'rise')
-      : (config.chatLayout?.animationStyle || 'rise');
-    const animationDuration = config.chatLayout?.animationDuration ?? 0.2;
-    const { appearanceTime } = getBubbleAnimationWindow({
-      start: item.start,
-      animationStyle,
-      animationDuration,
-    });
-    return previewRenderTime >= appearanceTime;
-  }), [previewSubtitles, config.speakers, config.chatLayout?.animationStyle, config.chatLayout?.animationDuration, previewRenderTime]);
   const activeBubbleItems = useMemo(
-    () => getItemsAfterLastClear(appearedBubbleItems),
-    [appearedBubbleItems]
+    () => getActiveBubbleItems(previewSubtitles, previewRenderTime),
+    [previewSubtitles, previewRenderTime]
   );
   const appearedMessages = useMemo(
     () => activeBubbleItems.filter((item) => config.speakers[item.speakerId]?.type !== 'annotation'),
     [activeBubbleItems, config.speakers]
   );
-  const visibleAnnotations = useMemo(() => activeBubbleItems.filter((item) => {
-    const speaker = config.speakers[item.speakerId];
-    if (!speaker || speaker.type !== 'annotation') return false;
-    const animationStyle = speaker.style?.animationStyle || config.chatLayout?.animationStyle || 'rise';
-    const animationDuration = config.chatLayout?.animationDuration ?? 0.2;
-    const { disappearanceTime } = getBubbleAnimationWindow({
-      start: item.start,
-      end: item.end,
-      animationStyle,
-      animationDuration,
-    });
-    return previewRenderTime <= disappearanceTime;
-  }), [activeBubbleItems, config.speakers, config.chatLayout?.animationStyle, config.chatLayout?.animationDuration, previewRenderTime]);
+  const visibleAnnotations = useMemo(
+    () => activeBubbleItems.filter((item) => config.speakers[item.speakerId]?.type === 'annotation' && previewRenderTime <= item.disappearanceTime),
+    [activeBubbleItems, config.speakers, previewRenderTime]
+  );
   const visibleMessageRows = useMemo(() => {
     const maxVisible = config.chatLayout?.maxVisibleBubbles ?? MESSAGE_FALLBACK_COUNT;
     return (config.chatLayout?.interruptionEnabled ?? true)
@@ -8399,7 +8406,7 @@ const [previewScale, setPreviewScale] = useState(1);
                 <div key={item.id} className="grid grid-cols-[180px_1fr_1fr] gap-3 px-3 py-2 text-xs border-t first:border-t-0" style={{ borderColor: uiTheme.border }}>
                   <div style={{ color: uiTheme.text }}>{item.label}</div>
                   <div className="font-mono break-all" style={{ color: uiTheme.textMuted }}>{item.value}</div>
-                  <div className="font-mono break-all" style={{ color: secondaryThemeColor }}>{item.nextValue}</div>
+                  <div className="font-mono break-all" style={{ color: secondaryTextColor }}>{item.nextValue}</div>
                 </div>
               ))}
             </div>
@@ -8468,7 +8475,7 @@ const [previewScale, setPreviewScale] = useState(1);
           <button type="button" disabled={resolvingUnsavedProject} onClick={handleCancelUnsavedProject} className="rounded-xl border px-4 py-2 text-sm" style={{ borderColor: uiTheme.border, backgroundColor: uiTheme.panelBgSubtle, color: uiTheme.textMuted }}>
             {t('common.cancel')}
           </button>
-          <button type="button" disabled={resolvingUnsavedProject} onClick={handleDiscardUnsavedProject} className="rounded-xl border px-4 py-2 text-sm" style={{ borderColor: `${secondaryThemeColor}55`, backgroundColor: `${secondaryThemeColor}12`, color: secondaryThemeColor }}>
+          <button type="button" disabled={resolvingUnsavedProject} onClick={handleDiscardUnsavedProject} className="rounded-xl border px-4 py-2 text-sm" style={{ borderColor: `${secondaryThemeColor}55`, backgroundColor: `${secondaryThemeColor}12`, color: secondaryTextColor }}>
             {t('app.unsavedProjectDiscard')}
           </button>
           <button type="button" disabled={resolvingUnsavedProject} onClick={() => { void handleConfirmUnsavedProject(); }} className="rounded-xl px-4 py-2 text-sm text-white" style={{ backgroundColor: secondaryThemeColor }}>
@@ -8479,7 +8486,13 @@ const [previewScale, setPreviewScale] = useState(1);
     </Dialog>
   ) : null;
 
-  const sidebarToggleClass = `inline-flex items-center justify-center p-1.5 rounded transition-colors ${isDarkMode ? 'hover:bg-gray-800 text-gray-400' : 'hover:bg-gray-100 text-gray-600'}`;
+  const toolbarButtonClass = `inline-flex items-center justify-center p-1.5 rounded transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${isDarkMode ? 'enabled:hover:bg-gray-800 text-gray-400' : 'enabled:hover:bg-gray-100 text-gray-600'}`;
+  const toolbarTooltip = {
+    placement: 'bottom' as const,
+    backgroundColor: isDarkMode ? 'rgba(17, 24, 39, 0.78)' : 'rgba(255, 255, 255, 0.78)',
+    borderColor: `${secondaryThemeColor}33`,
+    textColor: uiTheme.text,
+  };
   const globalSettings = showGlobalSettings && (
     <Dialog aria-label={t('globalSettings.title')} onClose={() => setShowGlobalSettings(false)} className="fixed inset-0 z-[120] flex items-center justify-center px-4 py-6" style={{ backgroundColor: isDarkMode ? 'rgba(2, 6, 23, 0.72)' : 'rgba(15, 23, 42, 0.48)' }}>
       <SettingsDialogPanel
@@ -8500,7 +8513,7 @@ const [previewScale, setPreviewScale] = useState(1);
                 isDarkMode={isDarkMode}
                 language={language}
                 themeColor={themeColor}
-                secondaryThemeColor={secondaryThemeColor}
+                secondaryThemeColor={secondaryPreset}
                 autoSaveProject={autoSaveProject}
                 projectAssetsCacheEnabled={projectAssetsCacheEnabled}
                 proxy={proxyState}
@@ -8544,9 +8557,14 @@ const [previewScale, setPreviewScale] = useState(1);
       </SettingsDialogPanel>
     </Dialog>
   );
+  const appStyle = {
+    background: appBackground,
+    '--pomchat-scrollbar-thumb': `${secondaryThemeColor}77`,
+    '--pomchat-scrollbar-thumb-hover': `${secondaryThemeColor}AA`,
+  };
   if (!projectPath) {
     return (
-      <div className="relative w-full h-[100dvh]" style={{ background: appBackground, color: uiTheme.text, ['--pomchat-scrollbar-thumb' as any]: `${secondaryThemeColor}77`, ['--pomchat-scrollbar-thumb-hover' as any]: `${secondaryThemeColor}AA`, ['--pomchat-number-spin-color' as any]: secondaryThemeColor }} onDragOver={handleAppDragOver} onDragLeave={handleAppDragLeave} onDrop={handleAppDrop}>
+      <div className="relative w-full h-[100dvh]" style={{ ...appStyle, color: uiTheme.text }} onDragOver={handleAppDragOver} onDragLeave={handleAppDragLeave} onDrop={handleAppDrop}>
         {!window.electron && (
           <>
             <input
@@ -8617,7 +8635,7 @@ const [previewScale, setPreviewScale] = useState(1);
                 <button type="button" disabled={resolvingUnsavedProject} onClick={handleCancelUnsavedProject} className="rounded-xl border px-4 py-2 text-sm" style={{ borderColor: uiTheme.border, backgroundColor: uiTheme.panelBgSubtle, color: uiTheme.textMuted }}>
                   {t('common.cancel')}
                 </button>
-                <button type="button" disabled={resolvingUnsavedProject} onClick={handleDiscardUnsavedProject} className="rounded-xl border px-4 py-2 text-sm" style={{ borderColor: `${secondaryThemeColor}55`, backgroundColor: `${secondaryThemeColor}12`, color: secondaryThemeColor }}>
+                <button type="button" disabled={resolvingUnsavedProject} onClick={handleDiscardUnsavedProject} className="rounded-xl border px-4 py-2 text-sm" style={{ borderColor: `${secondaryThemeColor}55`, backgroundColor: `${secondaryThemeColor}12`, color: secondaryTextColor }}>
                   {t('app.unsavedProjectDiscard')}
                 </button>
                 <button type="button" disabled={resolvingUnsavedProject} onClick={() => { void handleConfirmUnsavedProject(); }} className="rounded-xl px-4 py-2 text-sm text-white" style={{ backgroundColor: secondaryThemeColor }}>
@@ -8634,7 +8652,7 @@ const [previewScale, setPreviewScale] = useState(1);
   return (
     <div
       className={`w-full h-[100dvh] flex flex-col font-sans ${textClass} overflow-hidden transition-colors duration-300 relative`}
-      style={{ background: appBackground, ['--pomchat-scrollbar-thumb' as any]: `${secondaryThemeColor}77`, ['--pomchat-scrollbar-thumb-hover' as any]: `${secondaryThemeColor}AA`, ['--pomchat-number-spin-color' as any]: secondaryThemeColor }}
+      style={appStyle}
       onDragOver={handleAppDragOver}
       onDragLeave={handleAppDragLeave}
       onDrop={handleAppDrop}
@@ -8727,13 +8745,13 @@ const [previewScale, setPreviewScale] = useState(1);
       />
 
       {/* TOP SECTION: Panels + Workspace */}
-      <div className={`flex-1 flex overflow-hidden min-h-0 relative ${canvasBg}`}>
+      <div className={`flex-1 flex overflow-x-clip min-h-0 relative ${canvasBg}`}>
         <div aria-hidden="true" className="absolute inset-x-0 top-0 h-12 border-b" style={{ backgroundColor: uiTheme.toolbarBg, borderColor: uiTheme.border }} />
         
         {/* LEFT PANELS */}
-        <div className="flex h-full shrink-0 z-20 relative min-h-0">
+        <div className="flex h-full shrink-0 relative min-h-0">
           {!shouldHideSidePanels && (
-            <WorkspaceSidebar open={showSubtitlePanel} side="left" width={subtitleWidth} borderColor={uiTheme.border}>
+            <WorkspaceSidebar open={showSubtitlePanel} side="left" width={subtitleWidth} borderColor={sidebarBorder} shadowColor={workspaceShadow}>
               <SubtitlePanel 
                 subtitles={subtitles}
                 activeSubtitleId={activeSubtitleId}
@@ -8769,7 +8787,7 @@ const [previewScale, setPreviewScale] = useState(1);
           )}
           
           {settingsPosition === 'left' && !shouldHideSidePanels && (
-            <WorkspaceSidebar open={showSettings} side="left" width={settingsWidth} borderColor={uiTheme.border}>
+            <WorkspaceSidebar open={showSettings} side="left" width={settingsWidth} borderColor={sidebarBorder} shadowColor={workspaceShadow}>
               <SettingsPanel 
                 config={config} 
                 onConfigChange={handleSettingsConfigChange}
@@ -8777,7 +8795,7 @@ const [previewScale, setPreviewScale] = useState(1);
                 isDarkMode={isDarkMode}
                 language={language}
                 themeColor={themeColor}
-                secondaryThemeColor={secondaryThemeColor}
+                secondaryThemeColor={secondaryPreset}
                 autoSaveProject={autoSaveProject}
                 projectAssetsCacheEnabled={projectAssetsCacheEnabled}
                 proxy={proxyState}
@@ -8834,19 +8852,20 @@ const [previewScale, setPreviewScale] = useState(1);
         </div>
 
         {/* Main Workspace */}
-        <div className="flex-1 flex flex-col min-w-0 min-h-0 h-full relative isolate">
+        <div className="flex-1 flex flex-col min-w-0 min-h-0 h-full relative">
           
           {/* Top Toolbar */}
-          <div className="h-12 border-b flex items-center px-4 justify-between shrink-0 z-30 shadow-sm" style={{ backgroundColor: uiTheme.toolbarBg, borderColor: uiTheme.border }}>
-            <div className="flex items-center gap-2">
+          <div className="h-12 border-b flex items-center gap-2 px-4 justify-between shrink-0 z-30" style={{
+            backgroundColor: uiTheme.toolbarBg,
+            borderColor: uiTheme.border,
+            boxShadow: `0 4px 14px -3px ${workspaceShadow}`,
+          }}>
+            <div className="flex shrink-0 items-center gap-2">
               {!isMobileWebLayout && (
                 <Tooltip
+                  {...toolbarTooltip}
                   content={showSubtitlePanel ? t('subtitle.collapseTip') : t('subtitle.expand')}
-                  placement="bottom"
                   width={180}
-                  backgroundColor={isDarkMode ? 'rgba(17, 24, 39, 0.78)' : 'rgba(255, 255, 255, 0.78)'}
-                  borderColor={`${secondaryThemeColor}33`}
-                  textColor={uiTheme.text}
                 >
                   <button
                     onClick={() => {
@@ -8858,7 +8877,7 @@ const [previewScale, setPreviewScale] = useState(1);
                         return next;
                       });
                     }}
-                    className={sidebarToggleClass}
+                    className={toolbarButtonClass}
                     aria-expanded={showSubtitlePanel}
                     aria-label={t('project.toggleSubtitleList')}
                     title={t('project.toggleSubtitleList')}
@@ -8867,28 +8886,23 @@ const [previewScale, setPreviewScale] = useState(1);
                   </button>
                 </Tooltip>
               )}
-              {isMobileWebLayout && (
-                <div className="flex items-center gap-2">
-                  <div className="text-xs px-2 py-1 rounded border" style={{ color: uiTheme.textMuted, backgroundColor: uiTheme.panelBgSubtle, borderColor: `${secondaryThemeColor}44` }}>
-                    {canvasWidth}x{canvasHeight} ({aspectLabel}) @ {config.fps}FPS
-                  </div>
-                </div>
-              )}
+              <Tooltip {...toolbarTooltip} content={t('menu.undo')} width="max-content">
+                <button type="button" className={toolbarButtonClass} aria-label={t('menu.undo')} disabled={!canUndo} onClick={undoProjectChange}>
+                  <Undo2 size={18} />
+                </button>
+              </Tooltip>
+              <Tooltip {...toolbarTooltip} content={t('menu.redo')} width="max-content">
+                <button type="button" className={toolbarButtonClass} aria-label={t('menu.redo')} disabled={!canRedo} onClick={redoProjectChange}>
+                  <Redo2 size={18} />
+                </button>
+              </Tooltip>
             </div>
-            <div className="flex items-center gap-4">
+            <div className="flex min-w-0 items-center gap-4">
+              <div className="truncate text-xs px-2 py-1 rounded border" style={{ color: uiTheme.textMuted, backgroundColor: uiTheme.panelBgSubtle, borderColor: `${secondaryThemeColor}44`, boxShadow: isMobileWebLayout ? undefined : `0 2px 10px ${secondaryThemeColor}14` }}>
+                {canvasWidth}x{canvasHeight} ({aspectLabel}) @ {config.fps}FPS
+              </div>
               {!isMobileWebLayout && (
-                <>
-                  <div className="text-xs px-2 py-1 rounded border" style={{ color: uiTheme.textMuted, backgroundColor: uiTheme.panelBgSubtle, borderColor: `${secondaryThemeColor}44`, boxShadow: `0 2px 10px ${secondaryThemeColor}14` }}>
-                    {canvasWidth}x{canvasHeight} ({aspectLabel}) @ {config.fps}FPS
-                  </div>
-                  <Tooltip
-                    content={t('stylePanel.hint')}
-                    placement="bottom"
-                    width={language === 'zh-CN' ? 84 : 120}
-                    backgroundColor={isDarkMode ? 'rgba(17, 24, 39, 0.78)' : 'rgba(255, 255, 255, 0.78)'}
-                    borderColor={`${secondaryThemeColor}33`}
-                    textColor={uiTheme.text}
-                  >
+                <Tooltip {...toolbarTooltip} content={t('stylePanel.hint')} width={language === 'zh-CN' ? 84 : 120}>
                   <button
                     onClick={() => {
                       setShowSettings((prev) => {
@@ -8899,14 +8913,13 @@ const [previewScale, setPreviewScale] = useState(1);
                         return next;
                       });
                     }}
-                    className={sidebarToggleClass}
+                    className={toolbarButtonClass}
                     aria-label={t('stylePanel.toggle')}
                     aria-expanded={showSettings}
                   >
                     {showSettings ? <PanelRightClose size={18} /> : <PanelRightOpen size={18} />}
                   </button>
-                  </Tooltip>
-                </>
+                </Tooltip>
               )}
             </div>
           </div>
@@ -8975,7 +8988,7 @@ const [previewScale, setPreviewScale] = useState(1);
                   isDarkMode={isDarkMode}
                    language={language}
                    themeColor={themeColor}
-                   secondaryThemeColor={secondaryThemeColor}
+                   secondaryThemeColor={secondaryPreset}
                    autoSaveProject={autoSaveProject}
                    projectAssetsCacheEnabled={projectAssetsCacheEnabled}
                    proxy={proxyState}
@@ -9018,7 +9031,7 @@ const [previewScale, setPreviewScale] = useState(1);
             </div>
           )}
 
-          <div ref={previewAreaRef} className={`flex-1 min-w-0 min-h-0 relative z-10 ${isMobileWebLayout ? 'p-1' : 'p-8'} overflow-hidden`}>
+          <div ref={previewAreaRef} className={`flex-1 min-w-0 min-h-0 relative z-35 ${isMobileWebLayout ? 'p-1' : 'p-8'} overflow-hidden`}>
             <div className="relative flex h-full w-full items-center justify-center">
               <button
                 type="button"
@@ -9027,7 +9040,7 @@ const [previewScale, setPreviewScale] = useState(1);
                 style={{ backgroundColor: rgba('#000000', isDarkMode ? 0.45 : 0.3) }}
                 title={t('app.previewCopied')}
               >
-                <Camera size={18} style={{ color: secondaryThemeColor }} />
+                <Camera size={18} style={{ color: secondaryTextColor }} />
               </button>
               <div 
                 ref={previewFrameRef}
@@ -9041,7 +9054,8 @@ const [previewScale, setPreviewScale] = useState(1);
                   aspectRatio,
                   borderColor: isDarkMode ? '#1f2937' : '#d1d5db',
                   isolation: 'isolate',
-                  boxShadow: '0 12px 28px rgba(0,0,0,0.16)',
+                  // Keep the editor shadow in screen pixels as the video scales to fit.
+                  boxShadow: `0 ${2 / previewScale}px ${5 / previewScale}px rgb(0 0 0 / 20%), 0 ${6 / previewScale}px ${20 / previewScale}px ${workspaceShadow}`,
                   transform: `scale(${previewScale})`,
                   transformOrigin: 'center center',
                 }}
@@ -9606,9 +9620,9 @@ const [previewScale, setPreviewScale] = useState(1);
 
         {/* RIGHT PANELS */}
          {settingsPosition === 'right' && !shouldHideSidePanels && (
-           <div className="flex h-full shrink-0 z-20 relative min-h-0">
+           <div className="flex h-full shrink-0 relative min-h-0">
             {showSettings && <div className={dividerClass} onMouseDown={(e) => startResizing(e, 'settings')} />}
-            <WorkspaceSidebar open={showSettings} side="right" width={settingsWidth} borderColor={uiTheme.border}>
+            <WorkspaceSidebar open={showSettings} side="right" width={settingsWidth} borderColor={sidebarBorder} shadowColor={workspaceShadow}>
               <SettingsPanel 
                   config={config}
                   onConfigChange={handleSettingsConfigChange}
@@ -9621,7 +9635,7 @@ const [previewScale, setPreviewScale] = useState(1);
                 isDarkMode={isDarkMode}
                 language={language}
                 themeColor={themeColor}
-                secondaryThemeColor={secondaryThemeColor}
+                secondaryThemeColor={secondaryPreset}
                 autoSaveProject={autoSaveProject}
                 projectAssetsCacheEnabled={projectAssetsCacheEnabled}
                 proxy={proxyState}
@@ -9728,7 +9742,7 @@ const [previewScale, setPreviewScale] = useState(1);
                   e.stopPropagation();
                   setIsMobileBottomPanelExpanded((prev) => !prev);
                 }}
-                style={{ borderColor: uiTheme.border, color: secondaryThemeColor, backgroundColor: `${secondaryThemeColor}12` }}
+                style={{ borderColor: uiTheme.border, color: secondaryTextColor, backgroundColor: `${secondaryThemeColor}12` }}
               >
                 {isMobileBottomPanelExpanded ? t('common.collapse') : t('common.expand')}
               </button>
@@ -9746,7 +9760,7 @@ const [previewScale, setPreviewScale] = useState(1);
             isDarkMode={isDarkMode}
             language={language}
             themeColor={themeColor}
-            secondaryThemeColor={secondaryThemeColor}
+            secondaryThemeColor={secondaryPreset}
             autoSaveProject={autoSaveProject}
             projectAssetsCacheEnabled={projectAssetsCacheEnabled}
             proxy={proxyState}
@@ -9925,7 +9939,7 @@ const [previewScale, setPreviewScale] = useState(1);
         isDarkMode={isDarkMode}
         language={language}
         themeColor={themeColorState || (isDarkMode ? DARK_THEME_DEFAULT : LIGHT_THEME_DEFAULT)}
-        secondaryThemeColor={secondaryThemeColorState || SECONDARY_THEME_DEFAULT}
+        secondaryThemeColor={secondaryThemeColor}
         speakers={config.speakers || {}}
         subtitleSpeakerIds={subtitles.map(sub => sub.speakerId)}
         fontPresets={fontPresets}
@@ -9952,7 +9966,7 @@ const [previewScale, setPreviewScale] = useState(1);
              <div className="space-y-1">
                <div className="text-sm font-semibold">{t('importSettings.title')}</div>
                <p className="text-xs" style={{ color: uiTheme.textMuted }}>{t('importSettings.description')}</p>
-              <p className="text-xs" style={{ color: secondaryThemeColor }}>{t('importSettings.layoutSummary')}</p>
+              <p className="text-xs" style={{ color: secondaryTextColor }}>{t('importSettings.layoutSummary')}</p>
               <div className="text-[0.6875rem] font-mono break-all" style={{ color: uiTheme.textMuted }}>{importProjectSettingsDialog.sourcePath}</div>
             </div>
 
@@ -10154,7 +10168,7 @@ const [previewScale, setPreviewScale] = useState(1);
                         } : prev)}
                         className="px-3 py-1.5 rounded text-xs border"
                         style={conflict.action === 'skip'
-                          ? { backgroundColor: uiTheme.panelBgElevated, borderColor: uiTheme.border, color: secondaryThemeColor }
+                          ? { backgroundColor: uiTheme.panelBgElevated, borderColor: uiTheme.border, color: secondaryTextColor }
                           : { backgroundColor: uiTheme.panelBg, borderColor: uiTheme.border, color: uiTheme.text }}
                       >
                         {t('common.skipSpeaker')}

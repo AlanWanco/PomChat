@@ -2,7 +2,7 @@ import React from 'react';
 import { AbsoluteFill, Audio, Img, Loop, OffthreadVideo, Sequence, continueRender, delayRender, useCurrentFrame, useVideoConfig } from 'remotion';
 import { Gif } from '@remotion/gif';
 import type { BackgroundSlideItem, PodchatExportInput } from './types';
-import { ChatAnnotationBubble, ChatMessageBubble, computeInterruptedMessageRows, computeSimpleMessageRows, getBubbleAnimationWindow, getBubbleMotionState, getItemsAfterLastClear } from '../components/chat/SharedChatBubbles';
+import { ChatAnnotationBubble, ChatMessageBubble, computeInterruptedMessageRows, computeSimpleMessageRows, getActiveBubbleItems, getBubbleAnimationWindow, getBubbleMotionState } from '../components/chat/SharedChatBubbles';
 import { getTextAssetLayout, getTextAssetSvgMetrics } from './textAssetLayout';
 import { AudioVizAsset } from './AudioVizAsset';
 import { decodeAudioVizGrid, type AudioVizGrid } from './audioVizGrid';
@@ -477,8 +477,7 @@ export const PodchatComposition: React.FC<PodchatExportInput> = (props) => {
     () => new Map(preparedContent.map((entry, index) => [entry.contentIndex, index])),
     [preparedContent]
   );
-  const appearedBubbleItems = preparedContent.filter((item) => currentTime >= item.appearanceTime);
-  const activeBubbleItems = getItemsAfterLastClear(appearedBubbleItems);
+  const activeBubbleItems = getActiveBubbleItems(preparedContent, currentTime);
   const appearedMessageIndices: number[] = [];
   for (const item of activeBubbleItems) {
     if (!item.isAnnotation) {

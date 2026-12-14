@@ -3,7 +3,7 @@ import { parseTimeInput as parseFlexibleTime, correctTimeEndpoint } from '../uti
 import { memo, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { ArrowLeftRight, Check, Download, FolderOpen, Sparkles, Timer, Trash2, X } from 'lucide-react';
 import { translate, type Language } from '../i18n';
-import { createThemeTokens, rgba } from '../theme';
+import { createThemeTokens, getSecondaryTextColor, rgba } from '../theme';
 import { Tooltip } from './ui/Tooltip';
 import { BiliupExportControls } from './BiliupModal';
 import { getExportProgressSnapshot, subscribeExportProgress } from '../exportProgressStore';
@@ -211,6 +211,7 @@ const ExportProgressPanel = memo(function ExportProgressPanel({
 }: ExportProgressPanelProps) {
   const t = (key: string, vars?: Record<string, string | number>) => translate(language, key, vars);
   const uiTheme = createThemeTokens(themeColor, isDarkMode);
+  const secondaryTextColor = getSecondaryTextColor(secondaryThemeColor, isDarkMode);
   const secondaryUiTheme = createThemeTokens(secondaryThemeColor, isDarkMode);
   const progress = useSyncExternalStore(subscribeExportProgress, getExportProgressSnapshot, getExportProgressSnapshot);
   const progressPercent = Math.max(0, Math.min(100, Math.round((progress?.progress || 0) * 100)));
@@ -220,14 +221,14 @@ const ExportProgressPanel = memo(function ExportProgressPanel({
   return <div className="flex-1 flex flex-col">
     <div className="mb-4"><BiliupExportControls language={language} isDarkMode={isDarkMode} themeColor={themeColor} secondaryThemeColor={secondaryThemeColor} isExporting={isExporting} exportFormat={exportFormat} /></div>
     <div className="mb-4 flex items-center gap-2">
-      <Timer size={16} style={{ color: secondaryThemeColor }} />
+      <Timer size={16} style={{ color: secondaryTextColor }} />
       <div className="text-sm font-medium">{t('export.progress')}</div>
     </div>
 
     <div className="rounded-2xl border p-3" style={{ borderColor: rgba(secondaryThemeColor, 0.18), backgroundColor: rgba(themeColor, isDarkMode ? 0.08 : 0.04) }}>
       <div className="mb-2 flex items-center justify-between text-xs" style={{ color: uiTheme.textMuted }}>
         <span>{progress?.stage || t('export.waiting')}</span>
-        <span style={{ color: secondaryUiTheme.accent }}>{progressPercent}%</span>
+        <span style={{ color: getSecondaryTextColor(secondaryUiTheme.accent, isDarkMode) }}>{progressPercent}%</span>
       </div>
       <div className="h-3 overflow-hidden rounded-full" style={{ backgroundColor: rgba(uiTheme.accent, isDarkMode ? 0.2 : 0.1) }}>
         <div
@@ -261,7 +262,7 @@ const ExportProgressPanel = memo(function ExportProgressPanel({
               if (ok) window.setTimeout(() => setCopySuccess(false), 1200);
             }}
             className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs border"
-            style={{ borderColor: `${secondaryThemeColor}55`, color: secondaryThemeColor, backgroundColor: `${secondaryThemeColor}12` }}
+            style={{ borderColor: `${secondaryThemeColor}55`, color: secondaryTextColor, backgroundColor: `${secondaryThemeColor}12` }}
           >
             {copySuccess ? `${t('common.copy')} ✓` : t('common.copy')}
           </button>
@@ -278,7 +279,7 @@ const ExportProgressPanel = memo(function ExportProgressPanel({
         type="button"
         onClick={() => void onRevealOutput()}
         className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-2xl px-4 py-3 text-sm font-medium transition-colors"
-        style={{ backgroundColor: rgba(secondaryThemeColor, 0.14), color: secondaryThemeColor, border: `1px solid ${rgba(secondaryThemeColor, 0.22)}` }}
+        style={{ backgroundColor: rgba(secondaryThemeColor, 0.14), color: secondaryTextColor, border: `1px solid ${rgba(secondaryThemeColor, 0.22)}` }}
       >
         <FolderOpen size={15} />
         {t('export.openFolder')}
@@ -359,6 +360,7 @@ export const ExportModal = memo(function ExportModal({
 }: ExportModalProps) {
   const t = (key: string, vars?: Record<string, string | number>) => translate(language, key, vars);
   const uiTheme = createThemeTokens(themeColor, isDarkMode);
+  const secondaryTextColor = getSecondaryTextColor(secondaryThemeColor, isDarkMode);
   const primaryInk = `color-mix(in srgb, ${themeColor}, ${uiTheme.text} ${isDarkMode ? 65 : 40}%)`;
   const primaryActionStyle = {
     color: primaryInk,
@@ -419,7 +421,7 @@ export const ExportModal = memo(function ExportModal({
       >
         <div className="flex items-start justify-between gap-4 border-b px-6 py-5" style={{ borderColor: uiTheme.border, backgroundColor: rgba(themeColor, isDarkMode ? 0.1 : 0.06) }}>
           <div>
-            <div className="mb-2 inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-medium" style={{ backgroundColor: rgba(secondaryThemeColor, 0.14), color: secondaryThemeColor, border: `1px solid ${rgba(secondaryThemeColor, 0.24)}` }}>
+            <div className="mb-2 inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-medium" style={{ backgroundColor: rgba(secondaryThemeColor, 0.14), color: secondaryTextColor, border: `1px solid ${rgba(secondaryThemeColor, 0.24)}` }}>
               <Sparkles size={12} />
               {t('export.badge')}
             </div>
@@ -478,7 +480,7 @@ export const ExportModal = memo(function ExportModal({
                 placeholder={t('export.pathPlaceholder')}
               />
               <div className="mt-3 text-xs" style={{ color: uiTheme.textMuted }}>
-                {t('export.quickSaveHint')}: <span style={{ color: secondaryThemeColor }}>{quickSaveDir || '--'}</span>
+                {t('export.quickSaveHint')}: <span style={{ color: secondaryTextColor }}>{quickSaveDir || '--'}</span>
               </div>
             </section>
 
@@ -530,14 +532,14 @@ export const ExportModal = memo(function ExportModal({
 
                  <div className="rounded-2xl border p-3" style={{ borderColor: rgba(secondaryThemeColor, 0.18), backgroundColor: rgba(secondaryThemeColor, isDarkMode ? 0.08 : 0.05) }}>
                    <div className="mb-2 flex items-center justify-between gap-2">
-                     <span className="text-xs font-semibold uppercase tracking-[0.18em]" style={{ color: secondaryThemeColor }}>{t('export.end')}</span>
+                     <span className="text-xs font-semibold uppercase tracking-[0.18em]" style={{ color: secondaryTextColor }}>{t('export.end')}</span>
                       <div className="flex flex-nowrap gap-1">
                         <button
                           type="button"
                           onClick={() => onRangeChange({ end: subtitleEndTime })}
                           disabled={isExporting}
                           className="cursor-pointer rounded-full px-2.5 py-1 text-[0.6875rem] font-medium disabled:cursor-not-allowed disabled:opacity-50"
-                          style={{ backgroundColor: rgba(secondaryThemeColor, 0.12), color: secondaryThemeColor }}
+                          style={{ backgroundColor: rgba(secondaryThemeColor, 0.12), color: secondaryTextColor }}
                           title={t('export.useSubtitleEnd')}
                         >
                           {t('export.useSubtitleEnd')}
@@ -547,7 +549,7 @@ export const ExportModal = memo(function ExportModal({
                           onClick={() => onRangeChange({ end: audioEndTime })}
                           disabled={isExporting}
                           className="cursor-pointer rounded-full px-2.5 py-1 text-[0.6875rem] font-medium disabled:cursor-not-allowed disabled:opacity-50"
-                          style={{ backgroundColor: rgba(secondaryThemeColor, 0.12), color: secondaryThemeColor }}
+                          style={{ backgroundColor: rgba(secondaryThemeColor, 0.12), color: secondaryTextColor }}
                           title={t('export.useAudioEnd')}
                         >
                           {t('export.useAudioEnd')}
@@ -576,7 +578,7 @@ export const ExportModal = memo(function ExportModal({
                    <div className="text-sm font-medium">{t('export.quality')}</div>
                    <div className="text-xs mt-1" style={{ color: uiTheme.textMuted }}>{t('export.qualityHint')}</div>
                  </div>
-                 <div className="rounded-full px-3 py-1 text-xs font-medium" style={{ backgroundColor: rgba(secondaryThemeColor, isDarkMode ? 0.18 : 0.09), color: secondaryThemeColor }}>
+                 <div className="rounded-full px-3 py-1 text-xs font-medium" style={{ backgroundColor: rgba(secondaryThemeColor, isDarkMode ? 0.18 : 0.09), color: secondaryTextColor }}>
                    {exportQuality}
                  </div>
                </div>
@@ -592,7 +594,7 @@ export const ExportModal = memo(function ExportModal({
                      className="flex-1 rounded-xl px-3 py-2.5 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50"
                      style={{
                        backgroundColor: exportQuality === quality ? rgba(secondaryThemeColor, 0.18) : rgba(themeColor, isDarkMode ? 0.08 : 0.04),
-                       color: exportQuality === quality ? secondaryThemeColor : uiTheme.text,
+                       color: exportQuality === quality ? secondaryTextColor : uiTheme.text,
                        border: `1px solid ${exportQuality === quality ? rgba(secondaryThemeColor, 0.24) : uiTheme.border}`
                      }}
                    >
@@ -614,7 +616,7 @@ export const ExportModal = memo(function ExportModal({
                          className="rounded-xl px-2.5 py-2 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50"
                          style={{
                            backgroundColor: exportHardware === mode ? rgba(secondaryThemeColor, 0.18) : rgba(themeColor, isDarkMode ? 0.08 : 0.04),
-                           color: exportHardware === mode ? secondaryThemeColor : uiTheme.text,
+                           color: exportHardware === mode ? secondaryTextColor : uiTheme.text,
                            border: `1px solid ${exportHardware === mode ? rgba(secondaryThemeColor, 0.24) : uiTheme.border}`
                          }}
                        >
@@ -670,7 +672,7 @@ export const ExportModal = memo(function ExportModal({
                               className="w-full rounded-xl px-2.5 py-2 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50"
                               style={{
                                 backgroundColor: exportFormat === format ? rgba(secondaryThemeColor, 0.18) : rgba(themeColor, isDarkMode ? 0.08 : 0.04),
-                                color: exportFormat === format ? secondaryThemeColor : uiTheme.text,
+                                color: exportFormat === format ? secondaryTextColor : uiTheme.text,
                                 border: `1px solid ${exportFormat === format ? rgba(secondaryThemeColor, 0.24) : uiTheme.border}`
                               }}
                             >
@@ -701,7 +703,7 @@ export const ExportModal = memo(function ExportModal({
                           onClick={() => void onOpenExportLogDirectory?.()}
                           disabled={isExporting || !window.electron}
                           className="text-[0.6875rem] mt-1 font-mono break-all underline-offset-2 disabled:opacity-50"
-                          style={{ color: secondaryThemeColor, textDecoration: 'underline' }}
+                          style={{ color: secondaryTextColor, textDecoration: 'underline' }}
                         >
                           {t('export.logPath')}: `~/.config/pomchat/export-logs/`
                         </button>
@@ -725,7 +727,7 @@ export const ExportModal = memo(function ExportModal({
                           disabled={isExporting}
                           onClick={() => void onClearRenderCache?.('remote-assets')}
                           className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs border disabled:opacity-50"
-                          style={{ borderColor: `${secondaryThemeColor}55`, color: secondaryThemeColor, backgroundColor: `${secondaryThemeColor}12` }}
+                          style={{ borderColor: `${secondaryThemeColor}55`, color: secondaryTextColor, backgroundColor: `${secondaryThemeColor}12` }}
                         >
                           <Trash2 size={12} />
                           {t('export.clearRemoteAssetsCache')}
@@ -752,7 +754,7 @@ export const ExportModal = memo(function ExportModal({
                         disabled={isExporting}
                         onClick={() => void onClearRenderCache?.('remotion-temp')}
                         className="mt-2 inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs border disabled:opacity-50"
-                        style={{ borderColor: `${secondaryThemeColor}55`, color: secondaryThemeColor, backgroundColor: `${secondaryThemeColor}12` }}
+                        style={{ borderColor: `${secondaryThemeColor}55`, color: secondaryTextColor, backgroundColor: `${secondaryThemeColor}12` }}
                       >
                         <Trash2 size={12} />
                         {t('export.clearRemotionTempCache')}

@@ -8,7 +8,7 @@ import { createPortal, flushSync } from 'react-dom';
 import { StickyNote, Subtitles, Image as ImageIcon, Users, Moon, Sun, Trash2, Plus, X, Check, ArrowLeftRight, LayoutTemplate, Type, FolderOpen, Clock3, Pencil, Copy, Eye, EyeOff, SkipForward, AudioLines, ChevronRight, Palette, Upload, Wrench } from 'lucide-react';
 import { ColorPicker } from './ui/ColorPicker';
 import { translate, type Language } from '../i18n';
-import { createThemeTokens, type ThemeTokens } from '../theme';
+import { createThemeTokens, getSecondaryThemeColor, getSecondaryTextColor, type ThemeTokens } from '../theme';
 import { runThemeModeTransition } from '../utils/themeTransition';
 import { Tooltip } from './ui/Tooltip';
 import { FONT_FILE_EXTENSIONS, createFontPresetFamilyName, formatFontFamilyValue, isSupportedFontFile, replaceFontPresetFamilyReferences, type FontPresetMap } from '../fontPresets';
@@ -29,6 +29,127 @@ import { AUDIO_VIZ_BAR_LIMITS, AUDIO_VIZ_GAIN_LIMITS, AUDIO_VIZ_SMOOTHING_LIMITS
 
 const EMPTY_BACKGROUND_SLIDES: BackgroundSlideItem[] = [];
 
+function SettingsHeader({ icon: Icon, title, borderColor, children }: {
+  icon: typeof LayoutTemplate;
+  title: string;
+  borderColor: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="settings-fields mx-4 mb-2 max-h-[60%] shrink-0 space-y-2 overflow-y-auto border-b px-0.5 py-2 custom-scrollbar" style={{ borderColor }}>
+      <div className="flex items-center border-b pb-1" style={{ borderColor }}>
+        <h4 className="flex min-h-[2.125rem] items-center gap-2 text-sm font-medium">
+          <Icon size={14} aria-hidden="true" /> {title}
+        </h4>
+      </div>
+      {children}
+    </div>
+  );
+}
+
+const ASSET_HEIGHT_KEY = 'pomchat.assetSectionHeight';
+
+function AssetSection({ headerRef, hasAssets, label, accent, uiTheme, children }: {
+  headerRef: React.RefObject<HTMLDivElement | null>;
+  hasAssets: boolean;
+  label: string;
+  accent: string;
+  uiTheme: ThemeTokens;
+  children: ReactNode;
+}) {
+  const [height, setHeight] = useState<number | null>(() => {
+    try {
+      return Number(localStorage.getItem(ASSET_HEIGHT_KEY)) || null;
+    } catch {
+      return null;
+    }
+  });
+  const [panelHeight, setPanelHeight] = useState(0);
+  const drag = useRef<{ id: number; y: number; height: number; previous: number | null } | null>(null);
+  const handleRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const card = headerRef.current;
+    const panel = card?.parentElement;
+    if (!hasAssets || !panel || !card) return;
+    const measure = () => {
+      setPanelHeight(panel.clientHeight);
+      handleRef.current?.setAttribute('aria-valuenow', String(card.offsetHeight));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(panel);
+    observer.observe(card);
+    return () => observer.disconnect();
+  }, [headerRef, hasAssets]);
+
+  // On short panels the card itself scrolls so the settings below stay reachable.
+  const min = Math.min(146, Math.floor(panelHeight * 0.35));
+  const max = Math.floor(Math.min(560, panelHeight * 0.7, Math.max(panelHeight / 2, panelHeight - 160)));
+  const clampHeight = (value: number) => Math.max(min, Math.min(max, Math.round(value)));
+  const resized = hasAssets && height !== null && panelHeight > 0;
+  const saveHeight = (value: number | null) => {
+    setHeight(value);
+    try {
+      if (value === null) localStorage.removeItem(ASSET_HEIGHT_KEY);
+      else localStorage.setItem(ASSET_HEIGHT_KEY, String(value));
+    } catch { /* Storage may be disabled in the web preview. */ }
+  };
+
+  return (
+    <>
+      <div ref={headerRef} data-resized={resized}
+        className="group/assets settings-fields mx-4 mt-3 flex shrink-0 flex-col gap-2 overflow-y-auto rounded-xl border p-3 custom-scrollbar"
+        style={{ backgroundColor: uiTheme.cardBg, borderColor: uiTheme.border, height: resized ? clampHeight(height) : undefined, maxHeight: resized ? undefined : '45%' }}>
+        {children}
+      </div>
+      {hasAssets && (
+        <div ref={handleRef} role="separator" aria-orientation="horizontal" tabIndex={0}
+          aria-label={label} title={label} aria-valuemin={min} aria-valuemax={max}
+          className="group mx-4 flex h-4 shrink-0 touch-none select-none items-center justify-center rounded cursor-row-resize focus-visible:outline"
+          style={{ color: accent }}
+          onPointerDown={event => {
+            if (event.button !== 0 || !event.isPrimary) return;
+            event.currentTarget.setPointerCapture(event.pointerId);
+            drag.current = { id: event.pointerId, y: event.clientY, height: headerRef.current!.offsetHeight, previous: height };
+          }}
+          onPointerMove={event => {
+            const start = drag.current;
+            if (start?.id !== event.pointerId) return;
+            setHeight(event.clientY === start.y ? start.previous : clampHeight(start.height + event.clientY - start.y));
+          }}
+          onPointerUp={event => {
+            const start = drag.current;
+            if (start?.id !== event.pointerId) return;
+            drag.current = null;
+            saveHeight(event.clientY === start.y ? start.previous : clampHeight(start.height + event.clientY - start.y));
+          }}
+          onLostPointerCapture={event => {
+            if (drag.current?.id !== event.pointerId) return;
+            setHeight(drag.current.previous);
+            drag.current = null;
+          }}
+          onDoubleClick={() => saveHeight(null)}
+          onKeyDown={event => {
+            const current = headerRef.current!.offsetHeight;
+            let next;
+            switch (event.key) {
+              case 'ArrowUp': next = current - 16; break;
+              case 'ArrowDown': next = current + 16; break;
+              case 'Home': next = min; break;
+              case 'End': next = max; break;
+              default: return;
+            }
+            event.preventDefault();
+            event.stopPropagation();
+            saveHeight(clampHeight(next));
+          }}>
+          <span className="h-1 w-12 rounded-full bg-current opacity-40 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 group-active:opacity-100" />
+        </div>
+      )}
+    </>
+  );
+}
+
 const SettingsSectionNav = memo(function SettingsSectionNav({
   sections,
   activeSection,
@@ -47,6 +168,7 @@ const SettingsSectionNav = memo(function SettingsSectionNav({
   onSelect: (id: string) => void;
 }) {
   const [hoveredSection, setHoveredSection] = useState('');
+  const secondaryTextColor = getSecondaryTextColor(secondaryThemeColor, isDarkMode);
   return (
     <div className="pointer-events-none absolute top-[64px] -left-[2px] z-30">
       <div className="group pointer-events-auto flex items-start">
@@ -87,7 +209,7 @@ const SettingsSectionNav = memo(function SettingsSectionNav({
                   type="button"
                   onClick={() => onSelect(section.id)}
                   className="rounded-md px-3 py-2 text-left text-xs transition-colors"
-                  style={isActive ? { backgroundColor: `${secondaryThemeColor}18`, color: secondaryThemeColor } : { color: uiTheme.text }}
+                  style={isActive ? { backgroundColor: `${secondaryThemeColor}18`, color: secondaryTextColor } : { color: uiTheme.text }}
                   onMouseEnter={(event) => {
                     setHoveredSection(section.id);
                     if (isActive) return;
@@ -214,7 +336,7 @@ interface SettingsPanelProps {
 
 export const SettingsPanel = memo(function SettingsPanel({ 
   config, onConfigChange, onConfigPreviewChange, onHistoryInteractionStart, onHistoryInteractionEnd, onConfigAndPresetsChange,
-  isDarkMode, language, themeColor, secondaryThemeColor, autoSaveProject, uiFontScale, proxy, onThemeColorChange, onSecondaryThemeColorChange, onSwapThemeColors, onAutoSaveProjectChange, onUiFontScaleChange, onProxyChange, onLanguageChange, onThemeChange, 
+  isDarkMode, language, themeColor, secondaryThemeColor: secondaryPreset, autoSaveProject, uiFontScale, proxy, onThemeColorChange, onSecondaryThemeColorChange, onSwapThemeColors, onAutoSaveProjectChange, onUiFontScaleChange, onProxyChange, onLanguageChange, onThemeChange, 
   onProjectAssetsCacheEnabledChange,
   showToast, presets, onPresetsChange, activeTab, setActiveTab,
   annotationPresets, onAnnotationPresetsChange,
@@ -246,6 +368,8 @@ export const SettingsPanel = memo(function SettingsPanel({
   const readCurrentTime = () => (getCurrentTime ? getCurrentTime() : currentTime);
   const t = (key: string, vars?: Record<string, string | number>) => translate(language, key, vars);
   const uiTheme = createThemeTokens(themeColor, isDarkMode);
+  const secondaryThemeColor = getSecondaryThemeColor(secondaryPreset, isDarkMode);
+  const secondaryTextColor = getSecondaryTextColor(secondaryThemeColor, isDarkMode);
   const projectIdentity = `${projectPath || ''}\u0000${config?.projectId || ''}`;
   const projectIdentityRef = useRef(projectIdentity);
   const currentConfigRef = useRef(config);
@@ -463,7 +587,7 @@ export const SettingsPanel = memo(function SettingsPanel({
         style={{
           backgroundColor: count > 0 ? `${secondaryThemeColor}22` : uiTheme.panelBgSubtle,
           border: `1px solid ${count > 0 ? `${secondaryThemeColor}44` : uiTheme.border}`,
-          color: count > 0 ? secondaryThemeColor : uiTheme.textMuted,
+          color: count > 0 ? secondaryTextColor : uiTheme.textMuted,
           boxShadow: count > 0 ? `0 4px 14px ${secondaryThemeColor}1f` : 'none',
         }}
       >
@@ -1407,7 +1531,7 @@ export const SettingsPanel = memo(function SettingsPanel({
             >
               <button
                 className="px-3 py-2 text-xs font-medium border-l"
-                style={{ borderColor: uiTheme.border, color: panelCollapsed ? secondaryThemeColor : uiTheme.textSoft, backgroundColor: panelCollapsed ? `${secondaryThemeColor}12` : 'transparent' }}
+                style={{ borderColor: uiTheme.border, color: panelCollapsed ? secondaryTextColor : uiTheme.textSoft, backgroundColor: panelCollapsed ? `${secondaryThemeColor}12` : 'transparent' }}
                 onClick={onTogglePanelCollapsed}
                 title={panelCollapsed ? t('subtitle.expand') : t('subtitle.collapse')}
               >
@@ -1440,30 +1564,32 @@ export const SettingsPanel = memo(function SettingsPanel({
             <button type="button" key={id} aria-pressed={globalPage === id}
               onClick={() => { setGlobalPage(id); scrollContainerRef.current?.scrollTo({ top: 0 }); }}
               className="flex flex-1 items-center justify-center gap-2 rounded-lg px-2 py-2.5 text-sm font-medium hover:opacity-80 sm:flex-none sm:justify-start sm:px-3"
-              style={globalPage === id ? { backgroundColor: `${secondaryThemeColor}18`, color: secondaryThemeColor } : { color: uiTheme.text }}>
+              style={globalPage === id ? { backgroundColor: `${secondaryThemeColor}18`, color: secondaryTextColor } : { color: uiTheme.text }}>
               <Icon size={16} className="hidden sm:block" />{label}
             </button>
           ))}
         </nav>
       )}
       {!panelCollapsed && activeTab === 'assets' && (
-        <div ref={backgroundSectionHeaderRef} className="settings-fields mx-4 mt-3 flex max-h-[45%] shrink-0 flex-col gap-2 overflow-y-auto rounded-xl border p-3 custom-scrollbar" style={{ backgroundColor: uiTheme.cardBg, borderColor: uiTheme.border }}>
+        <AssetSection headerRef={backgroundSectionHeaderRef} hasAssets={backgroundSlides.length > 0}
+          label={t('project.resizeAssets')} accent={secondaryTextColor} uiTheme={uiTheme}>
           <h4 className="setting-heading" style={{ color: uiTheme.text }}>{t('project.insertImages')}</h4>
           <div className="grid shrink-0 grid-cols-3 gap-2">
-             <button type="button" onClick={() => addBackgroundSlide('image')} data-testid="add-image-asset" title={t('project.addImageAsset')} className="flex min-w-0 items-center justify-center gap-1.5 overflow-hidden whitespace-nowrap px-2 py-2 rounded-lg border text-xs font-medium transition-[background-color,border-color,color,box-shadow,opacity] duration-300" style={{ borderColor: uiTheme.border, backgroundColor: uiTheme.panelBgSubtle, color: secondaryThemeColor, boxShadow: `0 0 12px ${themeColor}44` }} onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = `${secondaryThemeColor}14`; e.currentTarget.style.boxShadow = `0 0 20px ${themeColor}66, 0 0 40px ${themeColor}22`; }} onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = uiTheme.panelBgSubtle; e.currentTarget.style.boxShadow = `0 0 12px ${themeColor}44`; }}>
+             <button type="button" onClick={() => addBackgroundSlide('image')} data-testid="add-image-asset" title={t('project.addImageAsset')} className="flex min-w-0 items-center justify-center gap-1.5 overflow-hidden whitespace-nowrap px-2 py-2 rounded-lg border text-xs font-medium transition-[background-color,border-color,color,box-shadow,opacity] duration-300" style={{ borderColor: uiTheme.border, backgroundColor: uiTheme.panelBgSubtle, color: secondaryTextColor, boxShadow: `0 0 12px ${themeColor}44` }} onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = `${secondaryThemeColor}14`; e.currentTarget.style.boxShadow = `0 0 20px ${themeColor}66, 0 0 40px ${themeColor}22`; }} onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = uiTheme.panelBgSubtle; e.currentTarget.style.boxShadow = `0 0 12px ${themeColor}44`; }}>
               <ImageIcon size={16} className="shrink-0" /> <span className="truncate">{t('project.addImageAsset')}</span>
             </button>
             <button type="button" onClick={() => addBackgroundSlide('text')} data-testid="add-text-asset" title={t('project.addTextAsset')} className="flex min-w-0 items-center justify-center gap-1.5 overflow-hidden whitespace-nowrap px-2 py-2 rounded-lg border text-xs font-medium transition-[background-color,border-color,color,box-shadow,opacity] duration-300" style={{ borderColor: uiTheme.border, backgroundColor: uiTheme.panelBgSubtle, color: themeColor, boxShadow: `0 0 12px ${secondaryThemeColor}44` }} onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = `${themeColor}14`; e.currentTarget.style.boxShadow = `0 0 20px ${secondaryThemeColor}66, 0 0 40px ${secondaryThemeColor}22`; }} onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = uiTheme.panelBgSubtle; e.currentTarget.style.boxShadow = `0 0 12px ${secondaryThemeColor}44`; }}>
               <Type size={16} className="shrink-0" /> <span className="truncate">{t('project.addTextAsset')}</span>
             </button>
-            <button type="button" onClick={() => addBackgroundSlide('audio-viz')} data-testid="add-audio-viz" title={t('project.addAudioVizAsset')} className="flex min-w-0 items-center justify-center gap-1.5 overflow-hidden whitespace-nowrap px-2 py-2 rounded-lg border text-xs font-medium transition-[background-color,border-color,color,box-shadow,opacity] duration-300" style={{ borderColor: uiTheme.border, backgroundColor: uiTheme.panelBgSubtle, color: secondaryThemeColor, boxShadow: `0 0 12px ${themeColor}44` }} onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = `${secondaryThemeColor}14`; e.currentTarget.style.boxShadow = `0 0 20px ${themeColor}66, 0 0 40px ${themeColor}22`; }} onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = uiTheme.panelBgSubtle; e.currentTarget.style.boxShadow = `0 0 12px ${themeColor}44`; }}>
+            <button type="button" onClick={() => addBackgroundSlide('audio-viz')} data-testid="add-audio-viz" title={t('project.addAudioVizAsset')} className="flex min-w-0 items-center justify-center gap-1.5 overflow-hidden whitespace-nowrap px-2 py-2 rounded-lg border text-xs font-medium transition-[background-color,border-color,color,box-shadow,opacity] duration-300" style={{ borderColor: uiTheme.border, backgroundColor: uiTheme.panelBgSubtle, color: secondaryTextColor, boxShadow: `0 0 12px ${themeColor}44` }} onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = `${secondaryThemeColor}14`; e.currentTarget.style.boxShadow = `0 0 20px ${themeColor}66, 0 0 40px ${themeColor}22`; }} onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = uiTheme.panelBgSubtle; e.currentTarget.style.boxShadow = `0 0 12px ${themeColor}44`; }}>
               <AudioLines size={16} className="shrink-0" /> <span className="truncate">{t('project.addAudioVizAsset')}</span>
             </button>
           </div>
 
           {backgroundSlides.length > 0 ? (
             <>
-              <div ref={backgroundSlideTabsRef} className="flex flex-col gap-1 min-h-10 max-h-[260px] overflow-y-auto custom-scrollbar">                      {tabOrderedSlides.map((slide: any, index: number) => {
+              <div ref={backgroundSlideTabsRef} className="flex flex-auto flex-col gap-1 min-h-10 max-h-[260px] group-data-[resized=true]/assets:max-h-none overflow-y-auto custom-scrollbar">
+                {tabOrderedSlides.map((slide: any, index: number) => {
                   const fallbackLabel = slide.type === 'text'
                     ? `${t('project.assetTypeText')}${index + 1}`
                     : slide.type === 'audio-viz'
@@ -1506,14 +1632,14 @@ export const SettingsPanel = memo(function SettingsPanel({
                       className="flex items-center gap-2 px-2 py-2 rounded-lg text-xs transition-colors border cursor-pointer"
                       style={isActive ? { backgroundColor: `${themeColor}14`, borderColor: themeColor } : { backgroundColor: uiTheme.panelBg, borderColor: uiTheme.border }}
                     >
-                      <span className="shrink-0 w-6 text-center text-[0.625rem] font-mono font-bold" style={{ color: slide.layer === 'overlay' ? secondaryThemeColor : themeColor }}>
+                      <span className="shrink-0 w-6 text-center text-[0.625rem] font-mono font-bold" style={{ color: slide.layer === 'overlay' ? secondaryTextColor : themeColor }}>
                         {((slide.layer === 'overlay' ? (slide.overlayOrder ?? 0) : (slide.backgroundOrder ?? 0)) + 1)}
                       </span>
                       <div className="shrink-0 w-8 h-8 rounded border flex items-center justify-center overflow-hidden" style={{ borderColor: uiTheme.border, backgroundColor: uiTheme.panelBgSubtle }}>
                         {slide.type === 'image' && previewSrc ? (
                           <img src={previewSrc} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" onError={(e) => { e.currentTarget.style.display = 'none'; }} />
                         ) : slide.type === 'audio-viz' ? (
-                          <AudioLines size={14} style={{ color: slide.audioVizColorMode === 'gradient' ? secondaryThemeColor : (slide.audioVizColor || secondaryThemeColor) }} />
+                          <AudioLines size={14} style={{ color: slide.audioVizColorMode === 'gradient' ? secondaryTextColor : (slide.audioVizColor || secondaryTextColor) }} />
                         ) : slide.type === 'text' ? (
                           <div className="px-1 text-[0.5rem] leading-tight text-center line-clamp-2" style={{ color: slide.textColor || uiTheme.textMuted }}>
                             {(slide.text || '').slice(0, 6)}
@@ -1522,12 +1648,12 @@ export const SettingsPanel = memo(function SettingsPanel({
                           <ImageIcon size={12} style={{ color: uiTheme.textMuted }} />
                         )}
                       </div>
-                      <span className="shrink-0 inline-flex items-center justify-center text-[0.625rem] cursor-pointer" style={{ color: slide.type === 'text' ? secondaryThemeColor : themeColor }} onMouseEnter={(e) => setHoveredLayerPreview(slide.type === 'image' && slide.image ? { type: 'image', x: e.clientX, y: e.clientY, image: previewSrc ?? undefined } : slide.type === 'text' ? { type: 'text', x: e.clientX, y: e.clientY, text: slide.text, textColor: slide.textColor, fontFamily: slide.fontFamily, fontSize: slide.fontSize, fontWeight: slide.fontWeight } : null)}>
+                      <span className="shrink-0 inline-flex items-center justify-center text-[0.625rem] cursor-pointer" style={{ color: slide.type === 'text' ? secondaryTextColor : themeColor }} onMouseEnter={(e) => setHoveredLayerPreview(slide.type === 'image' && slide.image ? { type: 'image', x: e.clientX, y: e.clientY, image: previewSrc ?? undefined } : slide.type === 'text' ? { type: 'text', x: e.clientX, y: e.clientY, text: slide.text, textColor: slide.textColor, fontFamily: slide.fontFamily, fontSize: slide.fontSize, fontWeight: slide.fontWeight } : null)}>
                         {slide.type === 'text' ? <Type size={10} /> : <ImageIcon size={10} />}
                       </span>
                       <span className="flex-1 truncate" style={{ color: isActive ? uiTheme.text : uiTheme.textMuted }}>{label}</span>
-                      <button type="button" onClick={(e) => { e.stopPropagation(); updateBackgroundSlide(slide.id, (s) => ({ ...s, visible: s.visible === false })); }} className="shrink-0 p-1 rounded hover:opacity-80" style={{ color: slide.visible === false ? uiTheme.textMuted : secondaryThemeColor }} title={slide.visible === false ? t('project.showAsset') : t('project.hideAsset')}>{slide.visible === false ? <EyeOff size={12} /> : <Eye size={12} />}</button>
-                      <button type="button" onClick={(e) => { e.stopPropagation(); duplicateBackgroundSlide(slide.id); }} className="shrink-0 p-1 rounded hover:opacity-80" style={{ color: secondaryThemeColor }} title={t('project.duplicateAsset')}><Copy size={12} /></button>
+                      <button type="button" onClick={(e) => { e.stopPropagation(); updateBackgroundSlide(slide.id, (s) => ({ ...s, visible: s.visible === false })); }} className="shrink-0 p-1 rounded hover:opacity-80" style={{ color: slide.visible === false ? uiTheme.textMuted : secondaryTextColor }} title={slide.visible === false ? t('project.showAsset') : t('project.hideAsset')}>{slide.visible === false ? <EyeOff size={12} /> : <Eye size={12} />}</button>
+                      <button type="button" onClick={(e) => { e.stopPropagation(); duplicateBackgroundSlide(slide.id); }} className="shrink-0 p-1 rounded hover:opacity-80" style={{ color: secondaryTextColor }} title={t('project.duplicateAsset')}><Copy size={12} /></button>
                       <button type="button" onClick={(e) => { e.stopPropagation(); removeBackgroundSlide(slide.id); }} className="shrink-0 p-1 rounded hover:opacity-80" style={{ color: '#ef4444' }}><Trash2 size={12} /></button>
                     </div>
                   );
@@ -1548,57 +1674,54 @@ export const SettingsPanel = memo(function SettingsPanel({
           ) : (
             <div className="text-xs opacity-60">{t('project.insertImagesEmpty')}</div>
           )}
-        </div>
+        </AssetSection>
       )}
       {!panelCollapsed && activeTab === 'speakers' && speakerSubTab === 'annotation' && annotationPreset && (
-        <div className="settings-fields mx-4 mt-3 max-h-[45%] shrink-0 space-y-2 overflow-y-auto rounded-xl border p-3 custom-scrollbar" style={{ backgroundColor: uiTheme.cardBg, borderColor: uiTheme.border }}>
-          <h4 className="setting-heading" style={{ color: uiTheme.text }}>{t('annotation.title')}</h4>
-          <div className="flex justify-between items-center pt-1 gap-2">
-            <div className="flex-1 flex items-center gap-1">
-              <select
-                value={annotationPreset.preset || ""}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  if (val) warnRelativePresetAvatar(normalizePresetPayload(annotationPresets[val]));
-                  updateSpeaker('ANNOTATION', (currentSpeaker) => {
-                    const nextSpeaker = { ...currentSpeaker, style: { ...(currentSpeaker.style || {}) } };
-                    if (val) {
-                      const presetData = normalizePresetPayload(annotationPresets[val]);
-                      if (presetData?.style) {
-                        nextSpeaker.style = { ...nextSpeaker.style, ...presetData.style };
-                      }
-                      if (presetData?.side) {
-                        nextSpeaker.side = presetData.side;
-                      }
+        <SettingsHeader icon={StickyNote} title={t('annotation.title')} borderColor={uiTheme.border}>
+          <div className="flex items-center gap-1">
+            <select
+              value={annotationPreset.preset || ""}
+              onChange={(e) => {
+                const val = e.target.value;
+                if (val) warnRelativePresetAvatar(normalizePresetPayload(annotationPresets[val]));
+                updateSpeaker('ANNOTATION', (currentSpeaker) => {
+                  const nextSpeaker = { ...currentSpeaker, style: { ...(currentSpeaker.style || {}) } };
+                  if (val) {
+                    const presetData = normalizePresetPayload(annotationPresets[val]);
+                    if (presetData?.style) {
+                      nextSpeaker.style = { ...nextSpeaker.style, ...presetData.style };
                     }
-                    nextSpeaker.preset = val;
-                    return nextSpeaker;
-                  }, { preservePreset: true });
+                    if (presetData?.side) {
+                      nextSpeaker.side = presetData.side;
+                    }
+                  }
+                  nextSpeaker.preset = val;
+                  return nextSpeaker;
+                }, { preservePreset: true });
+              }}
+              className={`flex-1 border rounded px-1 py-1 text-xs focus:outline-none w-full ${inputClass}`}
+              style={inputSurfaceStyle}
+            >
+              <option value="">{annotationPreset.preset ? t('speakers.custom') : t('speakers.applyPreset')}</option>
+              {Object.keys(annotationPresets).map((p) => (
+                <option key={p} value={p}>{p}</option>
+              ))}
+            </select>
+            {annotationPreset.preset && annotationPresets[annotationPreset.preset] && (
+              <button
+                onClick={() => {
+                  if (window.confirm(t('speakers.deletePresetConfirm', { name: annotationPreset.preset }))) {
+                    handleRemovePreset(annotationPreset.preset, 'annotation');
+                  }
                 }}
-                className={`flex-1 border rounded px-1 py-1 text-xs focus:outline-none w-full ${inputClass}`}
-                style={inputSurfaceStyle}
+                className="p-1 rounded text-red-500 hover:bg-red-500/10 transition-colors shrink-0"
+                title={t('speakers.deletePreset')}
               >
-                <option value="">{annotationPreset.preset ? t('speakers.custom') : t('speakers.applyPreset')}</option>
-                {Object.keys(annotationPresets).map((p) => (
-                  <option key={p} value={p}>{p}</option>
-                ))}
-              </select>
-              {annotationPreset.preset && annotationPresets[annotationPreset.preset] && (
-                <button
-                  onClick={() => {
-                    if (window.confirm(t('speakers.deletePresetConfirm', { name: annotationPreset.preset }))) {
-                      handleRemovePreset(annotationPreset.preset, 'annotation');
-                    }
-                  }}
-                  className="p-1 rounded text-red-500 hover:bg-red-500/10 transition-colors shrink-0"
-                  title={t('speakers.deletePreset')}
-                >
-                  <Trash2 size={14} />
-                </button>
-              )}
-            </div>
+                <Trash2 size={14} />
+              </button>
+            )}
           </div>
-          <div className="mt-1 flex gap-1.5 justify-end">
+          <div className="flex flex-wrap justify-end gap-1.5">
             <button
               onClick={() => {
                 if (annotationPreset.preset) {
@@ -1679,34 +1802,33 @@ export const SettingsPanel = memo(function SettingsPanel({
               </button>
               </div>
             )}
-        </div>
+        </SettingsHeader>
       )}
       {!panelCollapsed && activeTab === 'project' && (
-        <div className="settings-fields mx-4 mt-3 max-h-[45%] shrink-0 space-y-2 overflow-y-auto rounded-xl border p-3 custom-scrollbar" style={{ backgroundColor: uiTheme.cardBg, borderColor: uiTheme.border }}>
-          <h4 className="setting-heading" style={{ color: uiTheme.text }}>{t('project.layout')}</h4>
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1.5 col-span-2">
-                  <span className="setting-label flex items-center gap-1">
-                    {t('project.fps')}
-                    <Tooltip content={t('project.fpsTip')} placement="bottom" width={224} className="inline-flex" backgroundColor={isDarkMode ? 'rgba(17, 24, 39, 0.78)' : 'rgba(255, 255, 255, 0.78)'} borderColor={`${secondaryThemeColor}33`} textColor={uiTheme.text}>
-                      <span className="inline-flex h-4 w-4 cursor-help items-center justify-center rounded-full border text-[0.625rem] font-semibold" style={{ borderColor: `${secondaryThemeColor}66`, color: secondaryThemeColor, backgroundColor: `${secondaryThemeColor}14` }}>?</span>
-                    </Tooltip>
-                  </span>
-                  {renderNumberInput(config.fps ?? 60, (value) => updateConfig('fps', value), { min: 1, max: 240, className: `w-full border rounded-md px-3 py-2 text-sm focus:outline-none ${inputClass}`, style: inputSurfaceStyle })}
-                </div>
-                <div className="space-y-1.5">
-                  <span className="setting-label">{t('project.width')}</span>
-                  {renderNumberInput(config.dimensions?.width ?? 1920, (value) => updateConfig('dimensions', { ...config.dimensions, width: value }), { min: 1, max: 16384, integer: true, className: `w-full border rounded-md px-3 py-2 text-sm focus:outline-none ${inputClass}`, style: inputSurfaceStyle })}
-                </div>
-                <div className="space-y-1.5">
-                  <span className="setting-label">{t('project.height')}</span>
-                  {renderNumberInput(config.dimensions?.height ?? 1080, (value) => updateConfig('dimensions', { ...config.dimensions, height: value }), { min: 1, max: 16384, integer: true, className: `w-full border rounded-md px-3 py-2 text-sm focus:outline-none ${inputClass}`, style: inputSurfaceStyle })}
-                </div>
-              </div>
-        </div>
+        <SettingsHeader icon={LayoutTemplate} title={t('project.layout')} borderColor={uiTheme.border}>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1.5 col-span-2">
+              <span className="setting-label flex items-center gap-1">
+                {t('project.fps')}
+                <Tooltip content={t('project.fpsTip')} placement="bottom" width={224} className="inline-flex" backgroundColor={isDarkMode ? 'rgba(17, 24, 39, 0.78)' : 'rgba(255, 255, 255, 0.78)'} borderColor={`${secondaryThemeColor}33`} textColor={uiTheme.text}>
+                  <span className="inline-flex h-4 w-4 cursor-help items-center justify-center rounded-full border text-[0.625rem] font-semibold" style={{ borderColor: `${secondaryThemeColor}66`, color: secondaryTextColor, backgroundColor: `${secondaryThemeColor}14` }}>?</span>
+                </Tooltip>
+              </span>
+              {renderNumberInput(config.fps ?? 60, (value) => updateConfig('fps', value), { min: 1, max: 240, className: `w-full border rounded-md px-3 py-2 text-sm focus:outline-none ${inputClass}`, style: inputSurfaceStyle })}
+            </div>
+            <div className="space-y-1.5">
+              <span className="setting-label">{t('project.width')}</span>
+              {renderNumberInput(config.dimensions?.width ?? 1920, (value) => updateConfig('dimensions', { ...config.dimensions, width: value }), { min: 1, max: 16384, integer: true, className: `w-full border rounded-md px-3 py-2 text-sm focus:outline-none ${inputClass}`, style: inputSurfaceStyle })}
+            </div>
+            <div className="space-y-1.5">
+              <span className="setting-label">{t('project.height')}</span>
+              {renderNumberInput(config.dimensions?.height ?? 1080, (value) => updateConfig('dimensions', { ...config.dimensions, height: value }), { min: 1, max: 16384, integer: true, className: `w-full border rounded-md px-3 py-2 text-sm focus:outline-none ${inputClass}`, style: inputSurfaceStyle })}
+            </div>
+          </div>
+        </SettingsHeader>
       )}
       {!panelCollapsed && (
-      <div ref={scrollContainerRef} className={`min-h-0 flex-1 overflow-y-auto custom-scrollbar ${activeTab === 'global' ? 'p-4 sm:ml-48 sm:p-6' : activeTab === 'subtitle' ? 'p-0' : activeTab === 'speakers' ? 'settings-fields px-4 pb-4 pt-0' : 'settings-fields p-4'}`}>
+      <div ref={scrollContainerRef} className={`min-h-0 flex-1 overflow-y-auto custom-scrollbar ${activeTab === 'global' ? 'p-4 sm:ml-48 sm:p-6' : activeTab === 'subtitle' ? 'p-0' : activeTab === 'assets' && backgroundSlides.length === 0 ? 'settings-fields p-4' : 'settings-fields px-4 pb-4 pt-0'}`}>
         {showSubtitleTab && activeTab === 'subtitle' && (
           <div className="h-full min-h-0">{subtitleContent}</div>
         )}
@@ -1767,7 +1889,7 @@ export const SettingsPanel = memo(function SettingsPanel({
             <div className="space-y-2">
               <label className="block setting-label">{t('global.secondaryThemeColor')}</label>
               <select
-                value={secondaryThemeColor}
+                value={secondaryPreset}
                 onChange={(e) => onSecondaryThemeColorChange(e.target.value)}
                 className={`w-full border rounded-md px-3 py-2 text-sm focus:outline-none ${inputClass}`}
                 style={inputSurfaceStyle}
@@ -1777,8 +1899,8 @@ export const SettingsPanel = memo(function SettingsPanel({
                 ))}
               </select>
               <div className="flex items-center gap-2 text-xs opacity-70">
-                <span className="w-4 h-4 rounded-full border border-black/10" style={{ backgroundColor: secondaryThemeColor }} />
-                <span className="font-mono">{secondaryThemeColor.toUpperCase()}</span>
+                <span className="w-4 h-4 rounded-full border border-black/10" style={{ backgroundColor: secondaryPreset }} />
+                <span className="font-mono">{secondaryPreset.toUpperCase()}</span>
               </div>
               <div className="flex justify-end">
                 <button
@@ -1788,7 +1910,7 @@ export const SettingsPanel = memo(function SettingsPanel({
                       onSwapThemeColors();
                       return;
                     }
-                    const nextPrimary = secondaryThemeColor;
+                    const nextPrimary = secondaryPreset;
                     const nextSecondary = themeColor;
                     onThemeColorChange(nextPrimary);
                     onSecondaryThemeColorChange(nextSecondary);
@@ -2034,7 +2156,7 @@ export const SettingsPanel = memo(function SettingsPanel({
                             className="shrink-0 rounded border px-2 py-1.5"
                             title={t('fontPresets.updateFile')}
                             aria-label={t('fontPresets.updateFile')}
-                            style={{ borderColor: `${secondaryThemeColor}66`, color: secondaryThemeColor, backgroundColor: uiTheme.panelBg }}
+                            style={{ borderColor: `${secondaryThemeColor}66`, color: secondaryTextColor, backgroundColor: uiTheme.panelBg }}
                           >
                             <FolderOpen size={14} />
                           </button>
@@ -2283,7 +2405,7 @@ export const SettingsPanel = memo(function SettingsPanel({
                     <span className="setting-heading flex items-center gap-1">
                       {t('project.animationStyle')}
                       <Tooltip content={t('project.animationStyleTip')} placement="bottom" width={224} className="inline-flex" backgroundColor={isDarkMode ? 'rgba(17, 24, 39, 0.78)' : 'rgba(255, 255, 255, 0.78)'} borderColor={`${secondaryThemeColor}33`} textColor={uiTheme.text}>
-                        <span className="inline-flex h-4 w-4 cursor-help items-center justify-center rounded-full border text-[0.625rem] font-semibold" style={{ borderColor: `${secondaryThemeColor}66`, color: secondaryThemeColor, backgroundColor: `${secondaryThemeColor}14` }}>?</span>
+                        <span className="inline-flex h-4 w-4 cursor-help items-center justify-center rounded-full border text-[0.625rem] font-semibold" style={{ borderColor: `${secondaryThemeColor}66`, color: secondaryTextColor, backgroundColor: `${secondaryThemeColor}14` }}>?</span>
                       </Tooltip>
                     </span>
                     <select
@@ -2414,7 +2536,7 @@ export const SettingsPanel = memo(function SettingsPanel({
                     <span className="setting-label inline-flex items-center gap-1">
                       {t('project.blur')}
                       <Tooltip content={t('project.blurTip')} placement="right-top" width={240} className="inline-flex" backgroundColor={isDarkMode ? 'rgba(17, 24, 39, 0.78)' : 'rgba(255, 255, 255, 0.78)'} borderColor={`${secondaryThemeColor}33`} textColor={uiTheme.text}>
-                        <span className="inline-flex h-4 w-4 cursor-help items-center justify-center rounded-full border text-[0.625rem] font-semibold" style={{ borderColor: `${secondaryThemeColor}66`, color: secondaryThemeColor, backgroundColor: `${secondaryThemeColor}14` }}>?</span>
+                        <span className="inline-flex h-4 w-4 cursor-help items-center justify-center rounded-full border text-[0.625rem] font-semibold" style={{ borderColor: `${secondaryThemeColor}66`, color: secondaryTextColor, backgroundColor: `${secondaryThemeColor}14` }}>?</span>
                       </Tooltip>
                     </span>
                     <span className="text-xs font-mono px-1.5 py-0.5 rounded" style={{ color: themeColor, backgroundColor: `${themeColor}18` }}>{config.background?.blur || 0}px</span>
@@ -2459,7 +2581,7 @@ export const SettingsPanel = memo(function SettingsPanel({
                         <div className="flex items-center gap-2 min-w-0">
                           <div className="shrink-0 w-10 h-10 rounded-md border flex items-center justify-center overflow-hidden" style={{ borderColor: uiTheme.border, backgroundColor: uiTheme.panelBg }}>
                             {currentBackgroundSlide.type === 'audio-viz' ? (
-                              <AudioLines size={18} style={{ color: secondaryThemeColor }} />
+                              <AudioLines size={18} style={{ color: secondaryTextColor }} />
                             ) : currentBackgroundSlide.type === 'text' ? (
                               <div className="px-1 text-[0.625rem] leading-tight font-semibold text-center" style={{ color: currentBackgroundSlide.textColor || uiTheme.text }}>
                                 {(currentBackgroundSlide.text || 'T').slice(0, 2)}
@@ -2487,7 +2609,7 @@ export const SettingsPanel = memo(function SettingsPanel({
                           >
                             {currentBackgroundSlide.visible === false ? <EyeOff size={14} /> : <Eye size={14} />}
                           </button>
-                          <button type="button" onClick={() => duplicateBackgroundSlide(currentBackgroundSlide.id)} className="shrink-0 p-2 rounded border" style={{ borderColor: uiTheme.border, color: secondaryThemeColor }} title={t('project.duplicateAsset')}>
+                          <button type="button" onClick={() => duplicateBackgroundSlide(currentBackgroundSlide.id)} className="shrink-0 p-2 rounded border" style={{ borderColor: uiTheme.border, color: secondaryTextColor }} title={t('project.duplicateAsset')}>
                             <Copy size={14} />
                           </button>
                           <button type="button" onClick={() => removeBackgroundSlide(currentBackgroundSlide.id)} className="shrink-0 p-2 rounded border" style={{ borderColor: uiTheme.border, color: '#ef4444' }}>
@@ -2563,7 +2685,7 @@ export const SettingsPanel = memo(function SettingsPanel({
                               onSeek?.(currentBackgroundSlide.start ?? 0);
                               onEditInsertImage?.(currentBackgroundSlide.id);
                             }} className="flex-1 h-8 rounded-md border px-2.5 text-[0.6875rem] transition-colors inline-flex items-center justify-center gap-1.5 font-medium leading-none" style={{ borderColor: `${secondaryThemeColor}66`, backgroundColor: `${secondaryThemeColor}16`, color: uiTheme.text, boxShadow: `0 6px 16px ${secondaryThemeColor}18` }}>
-                              <Pencil size={14} style={{ color: secondaryThemeColor }} />
+                              <Pencil size={14} style={{ color: secondaryTextColor }} />
                               {currentBackgroundSlide.type === 'text'
                                 ? t('project.editTextAsset')
                                 : currentBackgroundSlide.type === 'audio-viz'
@@ -2578,7 +2700,7 @@ export const SettingsPanel = memo(function SettingsPanel({
                                 end: Number((Number(readCurrentTime().toFixed(2)) + Math.max(0.01, duration)).toFixed(2)),
                               }));
                             }} className="shrink-0 h-8 rounded-md border px-2 text-xs transition-colors inline-flex items-center justify-center" title={t('project.shiftToCurrentTime')} style={{ borderColor: uiTheme.border, backgroundColor: uiTheme.panelBg, color: uiTheme.text }}>
-                              <SkipForward size={14} style={{ color: secondaryThemeColor, transform: 'scaleX(-1)' }} />
+                              <SkipForward size={14} style={{ color: secondaryTextColor, transform: 'scaleX(-1)' }} />
                             </button>
                           </div>
                         </div>
@@ -2594,7 +2716,7 @@ export const SettingsPanel = memo(function SettingsPanel({
                                 <Clock3 size={12} />
                               </button>
                               <button type="button" onClick={() => updateBackgroundSlide(currentBackgroundSlide.id, (slide) => ({ ...slide, start: Number(readCurrentTime().toFixed(2)) }))} className="px-2 border rounded-md text-xs shrink-0" style={{ borderColor: uiTheme.border, backgroundColor: uiTheme.panelBg }} title={t('project.useCurrentTime')}>
-                                <SkipForward size={12} style={{ color: secondaryThemeColor, transform: 'scaleX(-1)' }} />
+                                <SkipForward size={12} style={{ color: secondaryTextColor, transform: 'scaleX(-1)' }} />
                               </button>
                             </div>
                           </div>
@@ -2608,7 +2730,7 @@ export const SettingsPanel = memo(function SettingsPanel({
                                 <Clock3 size={12} />
                               </button>
                               <button type="button" onClick={() => updateBackgroundSlide(currentBackgroundSlide.id, (slide) => ({ ...slide, end: Math.max(slide.start ?? 0, Number(readCurrentTime().toFixed(2))) }))} className="px-2 border rounded-md text-xs shrink-0" style={{ borderColor: uiTheme.border, backgroundColor: uiTheme.panelBg }} title={t('project.useCurrentTime')}>
-                                <SkipForward size={12} style={{ color: secondaryThemeColor }} />
+                                <SkipForward size={12} style={{ color: secondaryTextColor }} />
                               </button>
                             </div>
                           </div>
@@ -2681,7 +2803,7 @@ export const SettingsPanel = memo(function SettingsPanel({
                             <span className="setting-label flex items-center gap-1">
                               {t('project.insertImageLayer')}
                               <Tooltip content={t('project.insertImageLayerTip')} placement="bottom" width={240} className="inline-flex" backgroundColor={isDarkMode ? 'rgba(17, 24, 39, 0.78)' : 'rgba(255, 255, 255, 0.78)'} borderColor={`${secondaryThemeColor}33`} textColor={uiTheme.text}>
-                                <span className="inline-flex h-4 w-4 cursor-help items-center justify-center rounded-full border text-[0.625rem] font-semibold" style={{ borderColor: `${secondaryThemeColor}66`, color: secondaryThemeColor, backgroundColor: `${secondaryThemeColor}14` }}>?</span>
+                                <span className="inline-flex h-4 w-4 cursor-help items-center justify-center rounded-full border text-[0.625rem] font-semibold" style={{ borderColor: `${secondaryThemeColor}66`, color: secondaryTextColor, backgroundColor: `${secondaryThemeColor}14` }}>?</span>
                               </Tooltip>
                             </span>
                             <select value={currentBackgroundSlide.layer || 'background'} data-testid="asset-layer" onChange={(e) => updateBackgroundSlide(currentBackgroundSlide.id, (slide) => {
@@ -2851,7 +2973,7 @@ export const SettingsPanel = memo(function SettingsPanel({
                                     data-testid="audio-viz-add-color"
                                     disabled={colors.length >= AUDIO_VIZ_MAX_COLORS}
                                     className="flex-1 flex items-center justify-center gap-1.5 rounded-md border py-1.5 text-xs disabled:opacity-40"
-                                    style={{ borderColor: uiTheme.border, color: secondaryThemeColor }}
+                                    style={{ borderColor: uiTheme.border, color: secondaryTextColor }}
                                     onClick={() => setViz((slide) => ({
                                       ...slide,
                                       audioVizColors: [...(Array.isArray(slide.audioVizColors) ? slide.audioVizColors : colors), '#FFFFFF'].slice(0, AUDIO_VIZ_MAX_COLORS),
@@ -2908,7 +3030,7 @@ export const SettingsPanel = memo(function SettingsPanel({
 
                             <p className="text-[0.625rem] opacity-55 leading-relaxed">{t('project.audioVizHint')}</p>
                             {audioVizStatus === 'analyzing' ? (
-                              <p className="text-[0.625rem] leading-relaxed" style={{ color: secondaryThemeColor }}>{t('project.audioVizAnalyzing')}</p>
+                              <p className="text-[0.625rem] leading-relaxed" style={{ color: secondaryTextColor }}>{t('project.audioVizAnalyzing')}</p>
                             ) : audioVizStatus === 'unavailable' ? (
                               <p className="text-[0.625rem] leading-relaxed" style={{ color: '#ef4444' }}>{t('project.audioVizAnalysisUnavailable')}{!window.electron ? ` ${t('project.audioVizDesktopOnly')}` : ''}</p>
                             ) : null}
@@ -3246,7 +3368,7 @@ export const SettingsPanel = memo(function SettingsPanel({
                           onClick={() => onOpenPresetInStyleManager?.(speaker.preset)}
                           disabled={!speaker.preset}
                           className="w-full inline-flex items-center justify-center gap-1.5 text-xs px-2 py-1.5 rounded border transition-[background-color,border-color,color,box-shadow,opacity] duration-300"
-                          style={{ borderColor: `${secondaryThemeColor}55`, color: speaker.preset ? secondaryThemeColor : uiTheme.textMuted, backgroundColor: `${secondaryThemeColor}12`, opacity: speaker.preset ? 1 : 0.45, cursor: speaker.preset ? 'pointer' : 'default' }}
+                          style={{ borderColor: `${secondaryThemeColor}55`, color: speaker.preset ? secondaryTextColor : uiTheme.textMuted, backgroundColor: `${secondaryThemeColor}12`, opacity: speaker.preset ? 1 : 0.45, cursor: speaker.preset ? 'pointer' : 'default' }}
                           title={t('speakers.jumpToPreset')}
                         >
                           <Wrench size={14} aria-hidden="true" />
@@ -3535,7 +3657,7 @@ export const SettingsPanel = memo(function SettingsPanel({
         )}
 
         {activeTab === 'speakers' && speakerSubTab === 'annotation' && config.speakers?.ANNOTATION && (
-          <div className="space-y-4 pt-4">
+          <div className="space-y-4">
             {(() => {
               const annotation = config.speakers.ANNOTATION;
               return (

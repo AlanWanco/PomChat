@@ -1,7 +1,7 @@
 import { Dialog } from './ui/Dialog';
 import { ExternalLink, GitBranch, RefreshCw, Sparkles, X } from 'lucide-react';
 import { translate, type Language } from '../i18n';
-import { createThemeTokens } from '../theme';
+import { createThemeTokens, getSecondaryTextColor } from '../theme';
 
 export type UpdateCheckResult = {
   ok: boolean;
@@ -44,6 +44,7 @@ export function AboutModal({
 }: AboutModalProps) {
   const t = (key: string) => translate(language, key);
   const uiTheme = createThemeTokens(themeColor, isDarkMode);
+  const secondaryTextColor = getSecondaryTextColor(secondaryThemeColor, isDarkMode);
   const updateErrorText = updateResult?.error || t('about.updateCheckFailedHint');
   const isGithubUnreachable = /failed to fetch|network|timeout|timed out|enotfound|econnrefused|fetch failed/i.test(updateErrorText);
 
@@ -58,7 +59,7 @@ export function AboutModal({
       >
         <div className="px-6 py-5 border-b flex items-start justify-between" style={{ borderColor: uiTheme.border, background: `linear-gradient(135deg, ${secondaryThemeColor}18 0%, transparent 58%)` }}>
           <div className="space-y-2">
-            <div className="inline-flex items-center gap-2 text-xs px-2.5 py-1 rounded-full border" style={{ borderColor: `${secondaryThemeColor}44`, color: secondaryThemeColor, backgroundColor: `${secondaryThemeColor}10` }}>
+            <div className="inline-flex items-center gap-2 text-xs px-2.5 py-1 rounded-full border" style={{ borderColor: `${secondaryThemeColor}44`, color: secondaryTextColor, backgroundColor: `${secondaryThemeColor}10` }}>
               <Sparkles size={12} />
               {t('about.badge')}
             </div>
@@ -108,7 +109,7 @@ export function AboutModal({
                 onClick={onCheckUpdates}
                 disabled={isCheckingUpdates}
                 className="inline-flex items-center gap-2 px-3 py-2 rounded-lg text-sm border transition-colors disabled:opacity-60"
-                style={{ borderColor: `${secondaryThemeColor}55`, color: secondaryThemeColor, backgroundColor: `${secondaryThemeColor}12` }}
+                style={{ borderColor: `${secondaryThemeColor}55`, color: secondaryTextColor, backgroundColor: `${secondaryThemeColor}12` }}
               >
                 <RefreshCw size={14} className={isCheckingUpdates ? 'animate-spin' : ''} />
                 {isCheckingUpdates ? t('about.checkingUpdates') : t('about.checkUpdates')}
@@ -119,7 +120,7 @@ export function AboutModal({
               <div className="rounded-lg border p-3 text-sm" style={{ borderColor: uiTheme.border, backgroundColor: uiTheme.panelBgElevated }}>
                 {updateResult.ok ? (
                   <div className="space-y-1.5">
-                    <div className="font-medium" style={{ color: updateResult.hasUpdate ? secondaryThemeColor : uiTheme.text }}>
+                    <div className="font-medium" style={{ color: updateResult.hasUpdate ? secondaryTextColor : uiTheme.text }}>
                       {updateResult.hasUpdate ? t('about.updateAvailable') : t('about.upToDate')}
                     </div>
                     <div style={{ color: uiTheme.textSoft }}>{t('about.latestVersion')}: v{updateResult.latestVersion || __APP_VERSION__}</div>

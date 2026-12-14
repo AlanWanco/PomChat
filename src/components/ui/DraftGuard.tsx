@@ -1,7 +1,7 @@
 import { useId } from 'react';
 import { Dialog } from './Dialog';
 import { translate, type Language } from '../../i18n';
-import { createThemeTokens } from '../../theme';
+import { createThemeTokens, getSecondaryTextColor } from '../../theme';
 
 interface DraftGuardProps {
   language: Language;
@@ -28,6 +28,7 @@ export function DraftGuard({
 }: DraftGuardProps) {
   const t = (key: string) => translate(language, key);
   const theme = createThemeTokens(themeColor, isDarkMode);
+  const secondaryTextColor = getSecondaryTextColor(secondaryThemeColor, isDarkMode);
   const descriptionId = useId();
   const buttonClass = 'rounded-xl border px-4 py-2 text-sm transition-opacity hover:opacity-80 disabled:opacity-40';
 
@@ -40,7 +41,7 @@ export function DraftGuard({
       </div>
       <div className="flex flex-wrap justify-end gap-2 px-6 py-4">
         <button type="button" disabled={busy} onClick={onCancel} className={buttonClass} style={{ borderColor: theme.border, backgroundColor: theme.panelBgSubtle, color: theme.textMuted }}>{t('common.cancel')}</button>
-        <button type="button" disabled={busy} onClick={onDiscard} className={buttonClass} style={{ borderColor: `${secondaryThemeColor}55`, backgroundColor: `${secondaryThemeColor}12`, color: secondaryThemeColor }}>{t('draft.discard')}</button>
+        <button type="button" disabled={busy} onClick={onDiscard} className={buttonClass} style={{ borderColor: `${secondaryThemeColor}55`, backgroundColor: `${secondaryThemeColor}12`, color: secondaryTextColor }}>{t('draft.discard')}</button>
         <button type="button" disabled={busy} onClick={onSave} className={buttonClass} style={{ borderColor: secondaryThemeColor, backgroundColor: secondaryThemeColor, color: '#ffffff' }}>{t('action.save')}</button>
       </div>
     </div>

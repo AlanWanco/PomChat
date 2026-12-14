@@ -1,7 +1,7 @@
 import { FolderOpen, Plus, Clock, Settings, X, Upload } from 'lucide-react';
 import { useState } from 'react';
 import { translate, type Language } from '../../i18n';
-import { createThemeTokens } from '../../theme';
+import { createThemeTokens, getSecondaryTextColor } from '../../theme';
 import pomchatIconWhite from '../../../pomchat-icon-white.svg';
 
 type CSSVarStyle = React.CSSProperties & {
@@ -27,6 +27,7 @@ interface WelcomeScreenProps {
 export function WelcomeScreen({ onNewProject, onOpenProject, onOpenRecent, onRemoveRecent, onOpenSettings, onOpenBiliup, recentProject, recentProjects = [], isDarkMode, language, themeColor, secondaryThemeColor }: WelcomeScreenProps) {
   const t = (key: string) => translate(language, key);
   const uiTheme = createThemeTokens(themeColor, isDarkMode);
+  const secondaryTextColor = getSecondaryTextColor(secondaryThemeColor, isDarkMode);
   const [hoveredCard, setHoveredCard] = useState<'new' | 'open' | null>(null);
   const [hoverLogo, setHoverLogo] = useState(false);
   const [logoShakeKey, setLogoShakeKey] = useState(0);
@@ -47,7 +48,7 @@ export function WelcomeScreen({ onNewProject, onOpenProject, onOpenRecent, onRem
           type="button"
           onClick={onOpenBiliup}
           className="fixed bottom-6 left-6 z-30 inline-flex items-center gap-2 rounded-full border px-4 py-2.5 shadow-lg transition-transform hover:-translate-y-0.5"
-          style={{ borderColor: `${secondaryThemeColor}66`, color: secondaryThemeColor, backgroundColor: uiTheme.panelBg }}
+          style={{ borderColor: `${secondaryThemeColor}66`, color: secondaryTextColor, backgroundColor: uiTheme.panelBg }}
           title={t('welcome.biliup')}
         >
           <Upload size={16} />
@@ -58,7 +59,7 @@ export function WelcomeScreen({ onNewProject, onOpenProject, onOpenRecent, onRem
         <button
           onClick={onOpenSettings}
           className="absolute top-6 right-6 flex items-center gap-2 px-4 py-2 rounded-full border transition-colors"
-          style={{ borderColor: `${secondaryThemeColor}66`, color: secondaryThemeColor, backgroundColor: uiTheme.panelBg }}
+          style={{ borderColor: `${secondaryThemeColor}66`, color: secondaryTextColor, backgroundColor: uiTheme.panelBg }}
         >
           <Settings size={16} />
           {translate(language, 'menu.settings')}
@@ -101,7 +102,7 @@ export function WelcomeScreen({ onNewProject, onOpenProject, onOpenRecent, onRem
               ? { borderColor: `${secondaryThemeColor}66`, backgroundColor: `${secondaryThemeColor}${isDarkMode ? '12' : '10'}`, boxShadow: `0 6px 16px ${secondaryThemeColor}22` }
               : { borderColor: uiTheme.border, backgroundColor: uiTheme.cardBg, boxShadow: `0 4px 12px ${secondaryThemeColor}18` }}
           >
-            <div className="w-16 h-16 rounded-full flex items-center justify-center mb-6 transition-transform group-hover:scale-110" style={hoveredCard === 'new' ? { color: secondaryThemeColor, backgroundColor: `${secondaryThemeColor}${isDarkMode ? '1A' : '16'}` } : { color: themeColor, backgroundColor: uiTheme.panelBgSubtle }}>
+            <div className="w-16 h-16 rounded-full flex items-center justify-center mb-6 transition-transform group-hover:scale-110" style={hoveredCard === 'new' ? { color: secondaryTextColor, backgroundColor: `${secondaryThemeColor}${isDarkMode ? '1A' : '16'}` } : { color: themeColor, backgroundColor: uiTheme.panelBgSubtle }}>
               <Plus size={28} />
             </div>
             <h2 className="text-xl font-semibold mb-2">{t('welcome.new')}</h2>
@@ -119,7 +120,7 @@ export function WelcomeScreen({ onNewProject, onOpenProject, onOpenRecent, onRem
               ? { borderColor: `${secondaryThemeColor}66`, backgroundColor: `${secondaryThemeColor}${isDarkMode ? '12' : '10'}`, boxShadow: `0 6px 16px ${secondaryThemeColor}22` }
               : { borderColor: uiTheme.border, backgroundColor: uiTheme.cardBg, boxShadow: `0 4px 12px ${secondaryThemeColor}18` }}
           >
-            <div className="w-16 h-16 rounded-full flex items-center justify-center mb-6 transition-transform group-hover:scale-110" style={hoveredCard === 'open' ? { color: secondaryThemeColor, backgroundColor: `${secondaryThemeColor}${isDarkMode ? '1A' : '16'}` } : { color: themeColor, backgroundColor: uiTheme.panelBgSubtle }}>
+            <div className="w-16 h-16 rounded-full flex items-center justify-center mb-6 transition-transform group-hover:scale-110" style={hoveredCard === 'open' ? { color: secondaryTextColor, backgroundColor: `${secondaryThemeColor}${isDarkMode ? '1A' : '16'}` } : { color: themeColor, backgroundColor: uiTheme.panelBgSubtle }}>
               <FolderOpen size={28} />
             </div>
             <h2 className="text-xl font-semibold mb-2">{t('welcome.open')}</h2>
@@ -149,7 +150,7 @@ export function WelcomeScreen({ onNewProject, onOpenProject, onOpenRecent, onRem
                   style={{ borderColor: uiTheme.border, backgroundColor: uiTheme.panelBgElevated, boxShadow: `0 4px 12px ${secondaryThemeColor}14` }}
                 >
                   <div className="p-2 rounded-lg" style={{ backgroundColor: uiTheme.panelBgSubtle }}>
-                    <Clock size={20} style={{ color: secondaryThemeColor }} />
+                    <Clock size={20} style={{ color: secondaryTextColor }} />
                   </div>
                   <div className="flex flex-col items-start overflow-hidden flex-1">
                     <span className="font-medium text-sm">{index === 0 ? t('welcome.resume') : t('welcome.open')}</span>

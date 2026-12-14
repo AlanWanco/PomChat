@@ -6,7 +6,7 @@ import WaveSurfer from 'wavesurfer.js';
 import RegionsPlugin from 'wavesurfer.js/dist/plugins/regions.esm.js';
 import { ZoomIn, ZoomOut } from 'lucide-react';
 import { translate, type Language } from '../i18n';
-import { createThemeTokens, rgba } from '../theme';
+import { createThemeTokens, getSecondaryTextColor, rgba } from '../theme';
 
 interface PlayerControlsProps {
   audioPath: string;
@@ -236,6 +236,7 @@ export const PlayerControls = memo(function PlayerControls({
 }: PlayerControlsProps) {
   const t = (key: string) => translate(language, key);
   const uiTheme = createThemeTokens(themeColor, isDarkMode);
+  const secondaryTextColor = getSecondaryTextColor(secondaryThemeColor, isDarkMode);
   const waveformHeight = compactMobile ? 24 : 48;
   const exportBarHeight = compactMobile ? 5 : 6;
   const handleTarget = compactMobile ? 36 : 28;
@@ -1071,12 +1072,16 @@ export const PlayerControls = memo(function PlayerControls({
   }, []);
 
   return (
-    <div className={`border-t flex flex-col shrink-0 z-20 transition-colors duration-300 [&_.text-xs]:text-sm ${compactMobile ? 'px-2.5 py-1.5' : 'rounded-t-xl px-6 py-2'}`} style={{ backgroundColor: uiTheme.toolbarBg, borderColor: uiTheme.border, boxShadow: compactMobile ? `0 -4px 14px ${secondaryThemeColor}16` : '0 -4px 12px rgb(0 0 0 / 12%)' }}>
+    <div className={`relative border-t flex flex-col shrink-0 transition-colors duration-300 [&_.text-xs]:text-sm ${compactMobile ? 'px-2.5 py-1.5' : 'rounded-t-xl px-6 py-2'}`} style={{
+      backgroundColor: uiTheme.toolbarBg,
+      borderColor: uiTheme.border,
+      boxShadow: `0 -2px 8px -2px ${isDarkMode ? rgba(secondaryThemeColor, 0.16) : 'rgb(0 0 0 / 9%)'}`,
+    }}>
       
       {timeMessage && <p role="status" className="text-xs text-amber-600">{timeMessage}</p>}
       {/* Waveform Track */}
       <div
-        className="relative z-10 w-full overflow-visible"
+        className="relative z-40 w-full overflow-visible"
         style={{
           height: showWaveformContainer ? undefined : 0,
           marginBottom: showWaveformContainer ? '0.5rem' : 0
@@ -1280,7 +1285,7 @@ export const PlayerControls = memo(function PlayerControls({
                             return <button key={edge} type="button"
                               aria-label={slide.name + ' ' + t(start ? 'export.start' : 'export.end')}
                               className="absolute top-1/2 -translate-y-1/2 flex items-center justify-center cursor-ew-resize touch-none"
-                              style={{ left, width: 16, height: 14, color: slide.group === 'background' ? uiTheme.text : secondaryThemeColor }}
+                              style={{ left, width: 16, height: 14, color: slide.group === 'background' ? uiTheme.text : secondaryTextColor }}
                               onPointerDown={event => {
                                 event.preventDefault();
                                 event.stopPropagation();
@@ -1315,7 +1320,7 @@ export const PlayerControls = memo(function PlayerControls({
                     top: `${-(backgroundSlideTrackHeight + backgroundSlideGapToExportBar) - 8}px`,
                     borderColor: rgba(secondaryThemeColor, 0.3),
                     backgroundColor: isDarkMode ? 'rgba(17,24,39,0.7)' : 'rgba(255,255,255,0.72)',
-                    color: secondaryThemeColor,
+                    color: secondaryTextColor,
                     transform: 'translateY(-50%)',
                   }}
                   title={isBackgroundSlideTrackCollapsed ? t('project.expandTimelineEditor') : t('project.collapseTimelineEditor')}
@@ -1351,6 +1356,9 @@ export const PlayerControls = memo(function PlayerControls({
                   const left = start
                     ? Math.max(0, Math.min(edge - handleTarget / 2, handleSplit - handleTarget))
                     : Math.min(waveformViewportWidth - handleTarget, Math.max(edge - handleTarget / 2, handleSplit));
+                  // Anchor the flag to the range edge even when the larger hit area is clamped to the viewport.
+                  const flagWidth = 10;
+                  const flagLeft = Math.max(0, Math.min(handleTarget - flagWidth, edge - left - (start ? 0 : flagWidth)));
                   const label = t(start ? 'export.rangeStart' : 'export.rangeEnd');
                   return (
                     <button key={mode} type="button" aria-label={label} title={label}
@@ -1366,9 +1374,9 @@ export const PlayerControls = memo(function PlayerControls({
                       }}
                     >
                       <span className="absolute h-3 w-px bg-current" style={{ left: edge - left - (start ? 0 : 1) }} />
-                      <svg aria-hidden="true" width="10" height="12" viewBox="0 0 18 22"
-                        className="relative"
-                        style={{ transform: start ? undefined : 'scaleX(-1)' }}>
+                      <svg aria-hidden="true" width={flagWidth} height="12" viewBox="0 0 18 22"
+                        className="absolute"
+                        style={{ left: flagLeft, transform: start ? undefined : 'scaleX(-1)' }}>
                         <path d="M3 1H10L17 11L10 21H3Q1 21 1 19V3Q1 1 3 1Z" fill={uiTheme.panelBgElevated} stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
                         <path d="M6 7L10 11L6 15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
                       </svg>
@@ -1511,7 +1519,7 @@ export const PlayerControls = memo(function PlayerControls({
               type="button"
               onClick={() => onExportRangeChange({ start: defaultExportStart })}
               className="rounded-full p-1.5 transition-all duration-200 hover:scale-105 hover:shadow-md hover:text-white relative group"
-              style={{ backgroundColor: `${secondaryThemeColor}14`, color: secondaryThemeColor, boxShadow: `0 0 0 0 transparent` }}
+              style={{ backgroundColor: `${secondaryThemeColor}14`, color: secondaryTextColor, boxShadow: `0 0 0 0 transparent` }}
               onMouseEnter={(e) => {
                 e.currentTarget.style.backgroundColor = secondaryThemeColor;
                 e.currentTarget.style.color = '#ffffff';
@@ -1519,7 +1527,7 @@ export const PlayerControls = memo(function PlayerControls({
               }}
               onMouseLeave={(e) => {
                 e.currentTarget.style.backgroundColor = `${secondaryThemeColor}14`;
-                e.currentTarget.style.color = secondaryThemeColor;
+                e.currentTarget.style.color = secondaryTextColor;
                 e.currentTarget.style.boxShadow = '0 0 0 0 transparent';
               }}
               title={t('export.useEarliest')}
@@ -1540,7 +1548,7 @@ export const PlayerControls = memo(function PlayerControls({
               }}
               className="rounded-full p-1.5 transition-all duration-200 relative group disabled:cursor-not-allowed disabled:hover:scale-100"
               style={hasStartRangeSubtitle
-                ? { backgroundColor: `${secondaryThemeColor}22`, color: secondaryThemeColor, boxShadow: `0 2px 8px ${secondaryThemeColor}18` }
+                ? { backgroundColor: `${secondaryThemeColor}22`, color: secondaryTextColor, boxShadow: `0 2px 8px ${secondaryThemeColor}18` }
                 : { backgroundColor: isDarkMode ? 'rgba(107, 114, 128, 0.2)' : 'rgba(156, 163, 175, 0.18)', color: isDarkMode ? '#9ca3af' : '#6b7280', boxShadow: 'none' }}
               onMouseEnter={(e) => {
                 if (!hasStartRangeSubtitle) return;
@@ -1552,7 +1560,7 @@ export const PlayerControls = memo(function PlayerControls({
               onMouseLeave={(e) => {
                 if (!hasStartRangeSubtitle) return;
                 e.currentTarget.style.backgroundColor = `${secondaryThemeColor}22`;
-                e.currentTarget.style.color = secondaryThemeColor;
+                e.currentTarget.style.color = secondaryTextColor;
                 e.currentTarget.style.boxShadow = `0 2px 8px ${secondaryThemeColor}18`;
                 e.currentTarget.style.transform = 'scale(1)';
               }}
@@ -1569,7 +1577,7 @@ export const PlayerControls = memo(function PlayerControls({
                type="button"
                onClick={() => onExportRangeChange({ start: liveCurrentTime })}
                 className="rounded-full p-1.5 transition-all duration-200 hover:scale-105 relative group"
-                style={{ backgroundColor: `${secondaryThemeColor}14`, color: secondaryThemeColor, boxShadow: `0 0 0 0 transparent` }}
+                style={{ backgroundColor: `${secondaryThemeColor}14`, color: secondaryTextColor, boxShadow: `0 0 0 0 transparent` }}
                 onMouseEnter={(e) => {
                   e.currentTarget.style.backgroundColor = secondaryThemeColor;
                  e.currentTarget.style.color = '#ffffff';
@@ -1577,7 +1585,7 @@ export const PlayerControls = memo(function PlayerControls({
                }}
                onMouseLeave={(e) => {
                  e.currentTarget.style.backgroundColor = `${secondaryThemeColor}14`;
-                 e.currentTarget.style.color = secondaryThemeColor;
+                 e.currentTarget.style.color = secondaryTextColor;
                  e.currentTarget.style.boxShadow = '0 0 0 0 transparent';
                }}
                 title={t('export.setCurrent')}
@@ -1606,7 +1614,7 @@ export const PlayerControls = memo(function PlayerControls({
                   type="button"
                   onClick={() => onSeek(exportRangeStart)}
                   className="rounded-full p-1.5 transition-all duration-200 hover:scale-105 relative group"
-                  style={{ backgroundColor: `${secondaryThemeColor}14`, color: secondaryThemeColor, boxShadow: `0 0 0 0 transparent` }}
+                  style={{ backgroundColor: `${secondaryThemeColor}14`, color: secondaryTextColor, boxShadow: `0 0 0 0 transparent` }}
                   onMouseEnter={(e) => {
                     e.currentTarget.style.backgroundColor = secondaryThemeColor;
                     e.currentTarget.style.color = '#ffffff';
@@ -1614,7 +1622,7 @@ export const PlayerControls = memo(function PlayerControls({
                   }}
                   onMouseLeave={(e) => {
                     e.currentTarget.style.backgroundColor = `${secondaryThemeColor}14`;
-                    e.currentTarget.style.color = secondaryThemeColor;
+                    e.currentTarget.style.color = secondaryTextColor;
                     e.currentTarget.style.boxShadow = '0 0 0 0 transparent';
                   }}
                   title={t('player.seekExportStart')}
@@ -1631,7 +1639,7 @@ export const PlayerControls = memo(function PlayerControls({
                      setExportStartInputMode(true);
                    }}
                    className="inline-flex w-[82px] justify-center px-1 text-[0.6875rem] font-mono tabular-nums transition-opacity hover:opacity-80"
-                   style={{ color: secondaryThemeColor }}
+                   style={{ color: secondaryTextColor }}
                    title={t('export.start')}
                  >
                    {formattedExportRangeStart}
@@ -1714,7 +1722,7 @@ export const PlayerControls = memo(function PlayerControls({
                      setExportEndInputMode(true);
                    }}
                    className="inline-flex w-[82px] justify-center px-1 text-[0.6875rem] font-mono tabular-nums transition-opacity hover:opacity-80"
-                   style={{ color: secondaryThemeColor }}
+                   style={{ color: secondaryTextColor }}
                    title={t('export.end')}
                  >
                    {formattedExportRangeEnd}
@@ -1723,7 +1731,7 @@ export const PlayerControls = memo(function PlayerControls({
                   type="button"
                   onClick={() => onSeek(exportRangeEnd)}
                   className="rounded-full p-1.5 transition-all duration-200 hover:scale-105 relative group"
-                  style={{ backgroundColor: `${secondaryThemeColor}14`, color: secondaryThemeColor, boxShadow: `0 0 0 0 transparent` }}
+                  style={{ backgroundColor: `${secondaryThemeColor}14`, color: secondaryTextColor, boxShadow: `0 0 0 0 transparent` }}
                   onMouseEnter={(e) => {
                     e.currentTarget.style.backgroundColor = secondaryThemeColor;
                     e.currentTarget.style.color = '#ffffff';
@@ -1731,7 +1739,7 @@ export const PlayerControls = memo(function PlayerControls({
                   }}
                   onMouseLeave={(e) => {
                     e.currentTarget.style.backgroundColor = `${secondaryThemeColor}14`;
-                    e.currentTarget.style.color = secondaryThemeColor;
+                    e.currentTarget.style.color = secondaryTextColor;
                     e.currentTarget.style.boxShadow = '0 0 0 0 transparent';
                   }}
                   title={t('player.seekExportEnd')}
@@ -1747,7 +1755,7 @@ export const PlayerControls = memo(function PlayerControls({
               type="button"
               onClick={() => onExportRangeChange({ end: liveCurrentTime })}
               className="rounded-full p-1.5 transition-all duration-200 hover:scale-105 relative group"
-              style={{ backgroundColor: `${secondaryThemeColor}14`, color: secondaryThemeColor, boxShadow: `0 0 0 0 transparent` }}
+              style={{ backgroundColor: `${secondaryThemeColor}14`, color: secondaryTextColor, boxShadow: `0 0 0 0 transparent` }}
               onMouseEnter={(e) => {
                 e.currentTarget.style.backgroundColor = secondaryThemeColor;
                  e.currentTarget.style.color = '#ffffff';
@@ -1755,7 +1763,7 @@ export const PlayerControls = memo(function PlayerControls({
                }}
                onMouseLeave={(e) => {
                  e.currentTarget.style.backgroundColor = `${secondaryThemeColor}14`;
-                 e.currentTarget.style.color = secondaryThemeColor;
+                 e.currentTarget.style.color = secondaryTextColor;
                  e.currentTarget.style.boxShadow = '0 0 0 0 transparent';
                }}
               title={t('export.setCurrent')}
@@ -1776,7 +1784,7 @@ export const PlayerControls = memo(function PlayerControls({
               }}
               className="rounded-full p-1.5 transition-all duration-200 relative group disabled:cursor-not-allowed disabled:hover:scale-100"
               style={hasEndRangeSubtitle
-                ? { backgroundColor: `${secondaryThemeColor}22`, color: secondaryThemeColor, boxShadow: `0 2px 8px ${secondaryThemeColor}18` }
+                ? { backgroundColor: `${secondaryThemeColor}22`, color: secondaryTextColor, boxShadow: `0 2px 8px ${secondaryThemeColor}18` }
                 : { backgroundColor: isDarkMode ? 'rgba(107, 114, 128, 0.2)' : 'rgba(156, 163, 175, 0.18)', color: isDarkMode ? '#9ca3af' : '#6b7280', boxShadow: 'none' }}
               onMouseEnter={(e) => {
                 if (!hasEndRangeSubtitle) return;
@@ -1788,7 +1796,7 @@ export const PlayerControls = memo(function PlayerControls({
               onMouseLeave={(e) => {
                 if (!hasEndRangeSubtitle) return;
                 e.currentTarget.style.backgroundColor = `${secondaryThemeColor}22`;
-                e.currentTarget.style.color = secondaryThemeColor;
+                e.currentTarget.style.color = secondaryTextColor;
                 e.currentTarget.style.boxShadow = `0 2px 8px ${secondaryThemeColor}18`;
                 e.currentTarget.style.transform = 'scale(1)';
               }}
@@ -1805,7 +1813,7 @@ export const PlayerControls = memo(function PlayerControls({
               type="button"
               onClick={() => onExportRangeChange({ end: defaultExportEnd })}
               className="rounded-full p-1.5 transition-all duration-200 hover:scale-105 hover:text-white relative group"
-              style={{ backgroundColor: `${secondaryThemeColor}14`, color: secondaryThemeColor, boxShadow: `0 0 0 0 transparent` }}
+              style={{ backgroundColor: `${secondaryThemeColor}14`, color: secondaryTextColor, boxShadow: `0 0 0 0 transparent` }}
               onMouseEnter={(e) => {
                 e.currentTarget.style.backgroundColor = secondaryThemeColor;
                  e.currentTarget.style.color = '#ffffff';
@@ -1813,7 +1821,7 @@ export const PlayerControls = memo(function PlayerControls({
                }}
                onMouseLeave={(e) => {
                  e.currentTarget.style.backgroundColor = `${secondaryThemeColor}14`;
-                 e.currentTarget.style.color = secondaryThemeColor;
+                 e.currentTarget.style.color = secondaryTextColor;
                  e.currentTarget.style.boxShadow = '0 0 0 0 transparent';
               }}
               title={t('export.useLatest')}
@@ -1875,7 +1883,7 @@ export const PlayerControls = memo(function PlayerControls({
           <button 
             onClick={() => onLoopChange(!loop)}
             className={`p-1 rounded transition-colors ${loop ? '' : (isDarkMode ? 'hover:text-white hover:bg-gray-800' : 'hover:text-gray-900 hover:bg-gray-100')}`}
-            style={loop ? { color: secondaryThemeColor, backgroundColor: `${secondaryThemeColor}18` } : undefined}
+            style={loop ? { color: secondaryTextColor, backgroundColor: `${secondaryThemeColor}18` } : undefined}
             title={t('player.loop')}
           >
             <Repeat size={14} />
@@ -1956,7 +1964,7 @@ export const PlayerControls = memo(function PlayerControls({
                   type="button"
                   className="text-[0.5625rem] leading-none shrink-0"
                   onClick={() => onAudioVolumeChange(Math.max(0, Number((audioVolume - 0.1).toFixed(2))))}
-                  style={{ color: secondaryThemeColor }}
+                  style={{ color: secondaryTextColor }}
                 >
                   -
                 </button>
@@ -1967,7 +1975,7 @@ export const PlayerControls = memo(function PlayerControls({
                   type="button"
                   className="text-[0.5625rem] leading-none shrink-0"
                   onClick={() => onAudioVolumeChange(Math.min(1, Number((audioVolume + 0.1).toFixed(2))))}
-                  style={{ color: secondaryThemeColor }}
+                  style={{ color: secondaryTextColor }}
                 >
                   +
                 </button>

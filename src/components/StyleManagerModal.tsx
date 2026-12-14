@@ -10,7 +10,7 @@ import { NumberInput } from './ui/NumberInput';
 import { memo, useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { Plus, Trash2, Copy, Save, Sparkles, GripVertical, FolderOpen, ChevronDown, Wrench } from 'lucide-react';
 import { translate, type Language } from '../i18n';
-import { createThemeTokens, rgba } from '../theme';
+import { createThemeTokens, getSecondaryTextColor, rgba } from '../theme';
 import { formatFontFamilyValue } from '../fontPresets';
 import { Tooltip } from './ui/Tooltip';
 import { SpeakerDot } from './SpeakerPicker';
@@ -155,6 +155,7 @@ const DEFAULT_SPEAKER: SpeakerConfig = {
 export const StyleManagerModal = memo(function StyleManagerModal({ isOpen, language, isDarkMode, themeColor, secondaryThemeColor, speakers, fontPresets, speakerPresets, annotationPresets, projectPath, projectIdentity, projectAssetsCacheEnabled, initialPresetName, onSelectImage, onSave, onClose, subtitleSpeakerIds = [] }: StyleManagerModalProps) {
   const t = (key: string, vars?: Record<string, string | number>) => translate(language, key, vars);
   const uiTheme = createThemeTokens(themeColor, isDarkMode);
+  const secondaryTextColor = getSecondaryTextColor(secondaryThemeColor, isDarkMode);
   const currentProjectIdentity = projectIdentity || projectPath || '';
   const projectIdentityRef = useRef(currentProjectIdentity);
   useLayoutEffect(() => {
@@ -867,11 +868,11 @@ export const StyleManagerModal = memo(function StyleManagerModal({ isOpen, langu
               <>
                 <div className="flex items-center justify-between px-4 py-3 border-b" style={{ borderColor: uiTheme.border }}>
                   <span className="text-xs font-medium opacity-70">{t('style.speakerCount', { count: Object.keys(localSpeakers).filter((k) => localSpeakers[k]?.type !== 'annotation').length })}</span>
-                  <button aria-label={t('speakers.add')} onClick={handleAdd} className="p-1.5 rounded-md hover:opacity-80" style={{ backgroundColor: `${secondaryThemeColor}18`, color: secondaryThemeColor }}><Plus size={14} /></button>
+                  <button aria-label={t('speakers.add')} onClick={handleAdd} className="p-1.5 rounded-md hover:opacity-80" style={{ backgroundColor: `${secondaryThemeColor}18`, color: secondaryTextColor }}><Plus size={14} /></button>
                 </div>
                 <div className="flex gap-1 px-3 py-2 border-b" style={{ borderColor: uiTheme.border }}>
                   <button onClick={handleDelete} disabled={selectedIds.size === 0} className="flex-1 flex items-center justify-center gap-1 px-2 py-1 rounded text-[0.625rem]" style={{ opacity: selectedIds.size > 0 ? 1 : 0.4, backgroundColor: selectedIds.size > 0 ? 'rgba(239,68,68,0.12)' : 'transparent', color: selectedIds.size > 0 ? '#ef4444' : uiTheme.textMuted }}><Trash2 size={12} /> {t('common.delete')}</button>
-                  <button onClick={handleDuplicate} disabled={selectedIds.size === 0} className="flex-1 flex items-center justify-center gap-1 px-2 py-1 rounded text-[0.625rem]" style={{ opacity: selectedIds.size > 0 ? 1 : 0.4, backgroundColor: selectedIds.size > 0 ? `${secondaryThemeColor}14` : 'transparent', color: selectedIds.size > 0 ? secondaryThemeColor : uiTheme.textMuted }}><Copy size={12} /> {t('common.copy')}</button>
+                  <button onClick={handleDuplicate} disabled={selectedIds.size === 0} className="flex-1 flex items-center justify-center gap-1 px-2 py-1 rounded text-[0.625rem]" style={{ opacity: selectedIds.size > 0 ? 1 : 0.4, backgroundColor: selectedIds.size > 0 ? `${secondaryThemeColor}14` : 'transparent', color: selectedIds.size > 0 ? secondaryTextColor : uiTheme.textMuted }}><Copy size={12} /> {t('common.copy')}</button>
                 </div>
                 <div className="flex-1 overflow-y-auto custom-scrollbar" style={{ '--podchat-scrollbar-thumb': `${secondaryThemeColor}44`, '--podchat-scrollbar-thumb-hover': `${secondaryThemeColor}66` } as React.CSSProperties}>
                   {Object.entries(localSpeakers).filter(([, s]) => s.type !== 'annotation').map(([id, speaker]) => (
@@ -929,7 +930,7 @@ export const StyleManagerModal = memo(function StyleManagerModal({ isOpen, langu
                     setEditingPresetName(name);
                     setSelectedPresetIds(new Set([name]));
                     setPresetsDirty(true);
-                  }} className="p-1.5 rounded-md hover:opacity-80" style={{ backgroundColor: `${secondaryThemeColor}18`, color: secondaryThemeColor }}><Plus size={14} /></button>
+                  }} className="p-1.5 rounded-md hover:opacity-80" style={{ backgroundColor: `${secondaryThemeColor}18`, color: secondaryTextColor }}><Plus size={14} /></button>
                 </div>
                 <div className="flex gap-1 px-3 py-2 border-b" style={{ borderColor: uiTheme.border }}>
                   <button onClick={handlePresetDelete} disabled={selectedPresetIds.size === 0} className="flex-1 flex items-center justify-center gap-1 px-2 py-1 rounded text-[0.625rem]" style={{ opacity: selectedPresetIds.size > 0 ? 1 : 0.4, backgroundColor: selectedPresetIds.size > 0 ? 'rgba(239,68,68,0.12)' : 'transparent', color: selectedPresetIds.size > 0 ? '#ef4444' : uiTheme.textMuted }}><Trash2 size={12} /> {t('common.delete')}</button>
@@ -938,7 +939,7 @@ export const StyleManagerModal = memo(function StyleManagerModal({ isOpen, langu
                     selectedPresetIds.forEach((name) => { let ck = `${name}_copy`; let c = 1; while (next[ck]) { c++; ck = `${name}_copy${c}`; } next[ck] = JSON.parse(JSON.stringify(localPresets[name])); if (next[ck].name) next[ck].name = `${next[ck].name} (copy)`; });
                     setLocalPresets(next);
                     setPresetsDirty(true);
-                  }} disabled={selectedPresetIds.size === 0} className="flex-1 flex items-center justify-center gap-1 px-2 py-1 rounded text-[0.625rem]" style={{ opacity: selectedPresetIds.size > 0 ? 1 : 0.4, backgroundColor: selectedPresetIds.size > 0 ? `${secondaryThemeColor}14` : 'transparent', color: selectedPresetIds.size > 0 ? secondaryThemeColor : uiTheme.textMuted }}><Copy size={12} /> {t('common.copy')}</button>
+                  }} disabled={selectedPresetIds.size === 0} className="flex-1 flex items-center justify-center gap-1 px-2 py-1 rounded text-[0.625rem]" style={{ opacity: selectedPresetIds.size > 0 ? 1 : 0.4, backgroundColor: selectedPresetIds.size > 0 ? `${secondaryThemeColor}14` : 'transparent', color: selectedPresetIds.size > 0 ? secondaryTextColor : uiTheme.textMuted }}><Copy size={12} /> {t('common.copy')}</button>
                 </div>
                 <div className="flex-1 overflow-y-auto custom-scrollbar" style={{ '--podchat-scrollbar-thumb': `${secondaryThemeColor}44`, '--podchat-scrollbar-thumb-hover': `${secondaryThemeColor}66` } as React.CSSProperties}>
                   {Object.keys(localPresets).length > 0 ? (
@@ -1021,7 +1022,7 @@ export const StyleManagerModal = memo(function StyleManagerModal({ isOpen, langu
                         selectedAnnotPresetIds.forEach((name) => { let ck = `${name}_copy`; let c = 1; while (next[ck]) { c++; ck = `${name}_copy${c}`; } next[ck] = JSON.parse(JSON.stringify(localAnnotationPresets[name])); });
                         setLocalAnnotationPresets(next);
                         setAnnotPresetsDirty(true);
-                      }} disabled={annotPresetSelectedCount === 0} className="flex-1 flex items-center justify-center gap-1 px-2 py-1 rounded text-[0.625rem]" style={{ opacity: annotPresetSelectedCount > 0 ? 1 : 0.4, backgroundColor: annotPresetSelectedCount > 0 ? `${secondaryThemeColor}14` : 'transparent', color: annotPresetSelectedCount > 0 ? secondaryThemeColor : uiTheme.textMuted }}><Copy size={12} /> {t('common.copy')}</button>
+                      }} disabled={annotPresetSelectedCount === 0} className="flex-1 flex items-center justify-center gap-1 px-2 py-1 rounded text-[0.625rem]" style={{ opacity: annotPresetSelectedCount > 0 ? 1 : 0.4, backgroundColor: annotPresetSelectedCount > 0 ? `${secondaryThemeColor}14` : 'transparent', color: annotPresetSelectedCount > 0 ? secondaryTextColor : uiTheme.textMuted }}><Copy size={12} /> {t('common.copy')}</button>
                     </div>
                   )}
                   {annotPresetEntries.length > 0 ? (
@@ -1205,12 +1206,12 @@ export const StyleManagerModal = memo(function StyleManagerModal({ isOpen, langu
                   <div className="flex gap-2">
                     <button type="button" onClick={() => { setPresetSavePromptOpen(!presetSavePromptOpen); setPresetSaveDraft(`${editingSpeaker?.name || editingSpeakerId || 'speaker'} preset`); }}
                       className="flex-1 text-xs px-2 py-1.5 rounded border transition-all duration-300"
-                      style={{ borderColor: `${secondaryThemeColor}55`, color: secondaryThemeColor, backgroundColor: `${secondaryThemeColor}12` }}>
+                      style={{ borderColor: `${secondaryThemeColor}55`, color: secondaryTextColor, backgroundColor: `${secondaryThemeColor}12` }}>
                       {t('speakers.savePreset') || '保存为预设'}
                     </button>
                     <button type="button" disabled={!editingSpeaker.preset} onClick={jumpToPreset}
                       className="flex-1 inline-flex items-center justify-center gap-1.5 text-xs px-2 py-1.5 rounded border transition-all duration-300"
-                      style={{ borderColor: `${secondaryThemeColor}55`, color: editingSpeaker.preset ? secondaryThemeColor : uiTheme.textMuted, backgroundColor: `${secondaryThemeColor}12`, opacity: editingSpeaker.preset ? 1 : 0.45, cursor: editingSpeaker.preset ? 'pointer' : 'default' }}
+                      style={{ borderColor: `${secondaryThemeColor}55`, color: editingSpeaker.preset ? secondaryTextColor : uiTheme.textMuted, backgroundColor: `${secondaryThemeColor}12`, opacity: editingSpeaker.preset ? 1 : 0.45, cursor: editingSpeaker.preset ? 'pointer' : 'default' }}
                       title={t('speakers.jumpToPreset') || '跳转到该预设的设置'}>
                       <Wrench size={14} aria-hidden="true" />
                       {t('speakers.jumpToPreset') || '跳转到预设设置'}
@@ -1550,7 +1551,7 @@ export const StyleManagerModal = memo(function StyleManagerModal({ isOpen, langu
             <div className="px-4 py-3 border-t flex items-center justify-between gap-2" style={{ borderColor: uiTheme.border }}>
               {leftTab === 'presets' && typeof window !== 'undefined' && window.electron && (
                 <button onClick={() => void handlePersistAllPresetAvatars()} className="px-3 py-2 rounded-xl text-xs transition-all duration-300"
-                  style={{ border: `1px solid ${secondaryThemeColor}55`, color: secondaryThemeColor, backgroundColor: `${secondaryThemeColor}12` }}
+                  style={{ border: `1px solid ${secondaryThemeColor}55`, color: secondaryTextColor, backgroundColor: `${secondaryThemeColor}12` }}
                   title={t('preset.persistAvatarHint')}>
                   {t('preset.persistAvatar') || '持久化全部预设头像'}
                 </button>

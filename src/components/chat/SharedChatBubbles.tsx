@@ -85,15 +85,23 @@ export interface InterruptedMessageRow<T> {
   right?: T;
 }
 
-/** Keep the latest chronological section after a subtitle reset marker. */
-export const getItemsAfterLastClear = <T extends { clearBubblesBefore?: boolean }>(items: T[]): T[] => {
-  let lastClearIndex = -1;
-  for (let index = 0; index < items.length; index += 1) {
-    if (items[index].clearBubblesBefore === true) {
-      lastClearIndex = index;
+const CLEAR_LEAD_SECONDS = 0.5;
+
+/** A visible subtitle can clear earlier entries before its own entrance begins. */
+export const getActiveBubbleItems = <T extends { appearanceTime: number; clearBubblesBefore?: boolean }>(
+  items: T[],
+  currentTime: number,
+): T[] => {
+  const active: T[] = [];
+  // Avoid delaying a clear by one frame when e.g. 4.4 - 0.3 rounds above 4.1.
+  const clearThrough = currentTime + CLEAR_LEAD_SECONDS + 1e-9;
+  for (const item of items) {
+    if (item.clearBubblesBefore && clearThrough >= item.appearanceTime) {
+      active.length = 0;
     }
+    if (currentTime >= item.appearanceTime) active.push(item);
   }
-  return lastClearIndex >= 0 ? items.slice(lastClearIndex) : items;
+  return active;
 };
 
 const getSpeakerSide = (

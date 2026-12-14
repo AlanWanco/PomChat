@@ -4,7 +4,7 @@ import { Dialog } from './ui/Dialog';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlignCenter, AlignLeft, AlignRight, Copy, Download, Image as ImageIcon, RotateCcw, X } from 'lucide-react';
 import { translate, type Language } from '../i18n';
-import { createThemeTokens } from '../theme';
+import { createThemeTokens, getSecondaryTextColor } from '../theme';
 import { ChatAnnotationBubble, ChatMessageBubble, type SharedChatLayout, type SharedChatSpeaker } from './chat/SharedChatBubbles';
 
 interface SubtitleLike {
@@ -316,6 +316,7 @@ export function BubbleSnapshotModal({
 }: BubbleSnapshotModalProps) {
   const t = useCallback((key: string, vars?: Record<string, string | number>) => translate(language, key, vars), [language]);
   const uiTheme = createThemeTokens(themeColor, isDarkMode);
+  const secondaryTextColor = getSecondaryTextColor(secondaryThemeColor, isDarkMode);
   const themedRangeStyle = useMemo(() => ({ accentColor: themeColor }) as React.CSSProperties, [themeColor]);
   const [snapshotHeight, setSnapshotHeight] = useState(0);
   const [isGenerating, setIsGenerating] = useState(false);
@@ -810,7 +811,7 @@ export function BubbleSnapshotModal({
         <div className="flex h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border shadow-2xl" style={{ backgroundColor: uiTheme.panelBgElevated, borderColor: uiTheme.border, color: uiTheme.text }}>
           <div className="flex items-center justify-between gap-4 border-b px-5 py-4" style={{ borderColor: uiTheme.border }}>
             <div className="flex items-center gap-3">
-              <div className="inline-flex h-10 w-10 items-center justify-center rounded-xl" style={{ backgroundColor: `${secondaryThemeColor}18`, color: secondaryThemeColor }}>
+              <div className="inline-flex h-10 w-10 items-center justify-center rounded-xl" style={{ backgroundColor: `${secondaryThemeColor}18`, color: secondaryTextColor }}>
                 <ImageIcon size={18} />
               </div>
               <div>
@@ -843,7 +844,7 @@ export function BubbleSnapshotModal({
                         style={{
                           borderColor: localBackgroundMode === value ? `${secondaryThemeColor}66` : uiTheme.border,
                           backgroundColor: localBackgroundMode === value ? `${secondaryThemeColor}16` : uiTheme.panelBgSubtle,
-                          color: localBackgroundMode === value ? secondaryThemeColor : uiTheme.text,
+                          color: localBackgroundMode === value ? secondaryTextColor : uiTheme.text,
                         }}
                       >
                         {label}
@@ -863,7 +864,7 @@ export function BubbleSnapshotModal({
                         style={{
                           borderColor: localBackgroundMode === value ? `${secondaryThemeColor}66` : uiTheme.border,
                           backgroundColor: localBackgroundMode === value ? `${secondaryThemeColor}16` : uiTheme.panelBgSubtle,
-                          color: localBackgroundMode === value ? secondaryThemeColor : uiTheme.text,
+                          color: localBackgroundMode === value ? secondaryTextColor : uiTheme.text,
                         }}
                       >
                         {label}
@@ -943,7 +944,7 @@ export function BubbleSnapshotModal({
                         style={{
                           borderColor: localBackgroundImageSizing === value ? `${secondaryThemeColor}66` : uiTheme.border,
                           backgroundColor: localBackgroundImageSizing === value ? `${secondaryThemeColor}16` : uiTheme.panelBgSubtle,
-                          color: localBackgroundImageSizing === value ? secondaryThemeColor : uiTheme.text,
+                          color: localBackgroundImageSizing === value ? secondaryTextColor : uiTheme.text,
                         }}
                       >
                         {label}
@@ -970,7 +971,7 @@ export function BubbleSnapshotModal({
                       style={{
                         borderColor: localTileAlign === value ? `${secondaryThemeColor}66` : uiTheme.border,
                         backgroundColor: localTileAlign === value ? `${secondaryThemeColor}16` : uiTheme.panelBgSubtle,
-                        color: localTileAlign === value ? secondaryThemeColor : uiTheme.text,
+                        color: localTileAlign === value ? secondaryTextColor : uiTheme.text,
                       }}
                     >
                       {icon}
