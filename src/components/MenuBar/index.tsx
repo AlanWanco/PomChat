@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Save, FolderOpen, Plus, Download, Music, Subtitles, XCircle, Undo2, Redo2, Settings, Upload } from 'lucide-react';
 import { translate, type Language } from '../../i18n';
-import { createThemeTokens, getSecondaryTextColor, rgba, type ThemeTokens } from '../../theme';
+import { createThemeTokens, getSecondaryTextColor, type ThemeTokens } from '../../theme';
 
 import { useBiliupActions } from '../BiliupContext';
 
@@ -177,7 +177,6 @@ export function MenuBar({
     <div onKeyDown={handleMenuKeyDown} className={`h-10 border-b flex items-center justify-between px-2 shrink-0 z-50 relative ${textClass}`} style={{
       backgroundColor: uiTheme.toolbarBg,
       borderColor: uiTheme.border,
-      boxShadow: `0 3px 10px -3px ${isDarkMode ? rgba(secondaryThemeColor, 0.24) : 'rgb(0 0 0 / 12%)'}`,
     }}>
       <div className="flex items-center gap-1">
         {/* App Title */}

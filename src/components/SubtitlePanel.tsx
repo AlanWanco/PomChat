@@ -174,6 +174,9 @@ export const SubtitlePanel = memo(function SubtitlePanel({ subtitles, speakers, 
   const [searchIndex, setSearchIndex] = useState(0);
   const [searchOpen, setSearchOpen] = useState(false);
   const [multiSelectMode, setMultiSelectMode] = useState(false);
+  const [selectionExiting, setSelectionExiting] = useState(false);
+  const selectionBarRef = useRef<HTMLDivElement>(null);
+  const showSelectionControls = multiSelectMode || selectionExiting;
   const [selectedSubtitleIds, setSelectedSubtitleIds] = useState<string[]>([]);
   const [lastSelectedSubtitleId, setLastSelectedSubtitleId] = useState<string | null>(null);
   const [autoFollow, setAutoFollow] = useState(true);
@@ -265,6 +268,20 @@ export const SubtitlePanel = memo(function SubtitlePanel({ subtitles, speakers, 
     setShowSelectionSpeakerPicker(false);
     setShowBulkSpeakerPicker(false);
   }, []);
+  useLayoutEffect(() => {
+    if (!selectionExiting) return;
+    const transitions = selectionBarRef.current?.getAnimations() ?? [];
+    if (multiSelectMode || !transitions.length) {
+      setSelectionExiting(false);
+      return;
+    }
+    let active = true;
+    void Promise.allSettled(transitions.map(animation => animation.finished)).then(() => {
+      if (active) setSelectionExiting(false);
+    });
+    return () => { active = false; };
+  }, [multiSelectMode, selectionExiting]);
+
   // Animate only the mounted checks at mode entry, not rows added by virtual scrolling.
   useLayoutEffect(() => {
     if (!multiSelectMode || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
@@ -278,7 +295,10 @@ export const SubtitlePanel = memo(function SubtitlePanel({ subtitles, speakers, 
   }, [multiSelectMode]);
 
   const toggleMultiSelectMode = () => {
-    if (multiSelectMode) resetMultiSelectState();
+    if (multiSelectMode) {
+      setSelectionExiting(!window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+      resetMultiSelectState();
+    }
     setMultiSelectMode(!multiSelectMode);
   };
   const allSelected = subtitles.length > 0 && validSelectedSubtitleIds.length === subtitles.length;
@@ -872,7 +892,7 @@ export const SubtitlePanel = memo(function SubtitlePanel({ subtitles, speakers, 
   const selectAllLabel = t(allSelected ? 'common.selectNone' : 'common.selectAll');
   const selectionCount = t('subtitle.multiSelectCount', { count: validSelectedSubtitleIds.length });
   const pickerOpen = showSelectionSpeakerPicker || showBulkSpeakerPicker;
-  const selectionInset = multiSelectMode ? 'subtitle-selection-inset pt-(--selection-height) scroll-pt-(--selection-height)' : '';
+  const selectionInset = multiSelectMode ? 'pt-(--selection-height) scroll-pt-(--selection-height)' : '';
   const capsuleStyle = {
     backgroundColor: uiTheme.panelBgElevated,
     borderColor: rgba(secondaryThemeColor, 0.42),
@@ -894,8 +914,8 @@ export const SubtitlePanel = memo(function SubtitlePanel({ subtitles, speakers, 
         </h2>
         <div className="text-xs opacity-60">{t('subtitle.count', { count: subtitles.length })}</div>
       </div>
-      {multiSelectMode && (
-        <div className={`subtitle-selection-bar @container pointer-events-none absolute inset-x-2 z-10 flex h-(--selection-height) flex-col items-center justify-center gap-1 ${compactMode ? 'top-14 mt-px' : 'top-12'}`} lang={language}>
+      {showSelectionControls && (
+        <div ref={selectionBarRef} inert={!multiSelectMode} className={`subtitle-selection-bar @container pointer-events-none absolute inset-x-2 z-10 flex h-(--selection-height) flex-col items-center justify-center gap-1 ${compactMode ? 'top-14 mt-px' : 'top-12'}`} lang={language}>
           <div role="group" aria-label={selectionCount} className="subtitle-selection" style={capsuleStyle}>
             <Tooltip {...toolTipProps} content={selectLabel}>
               <button type="button" aria-label={selectLabel} onClick={toggleMultiSelectMode}>
@@ -968,11 +988,11 @@ export const SubtitlePanel = memo(function SubtitlePanel({ subtitles, speakers, 
           if (suppressDragClick.current && event.detail > 0) event.stopPropagation();
           suppressDragClick.current = false;
         }}
-        className={`flex-1 overflow-y-auto px-2 pb-2 custom-scrollbar space-y-2 select-none ${compactMode || !multiSelectMode ? 'pt-2' : selectionInset}`}>
+        className={`subtitle-selection-inset flex-1 overflow-y-auto px-2 pb-2 custom-scrollbar space-y-2 select-none ${compactMode || !multiSelectMode ? 'pt-2' : selectionInset}`}>
         {compactMode ? (
           <div
             ref={compactListRef}
-            className={`h-full overflow-auto custom-scrollbar rounded-md border ${selectionInset}`}
+            className={`subtitle-selection-inset h-full overflow-auto custom-scrollbar rounded-md border ${selectionInset}`}
             style={{ borderColor: `${secondaryThemeColor}33`, backgroundColor: uiTheme.cardBg }}
             onWheel={pauseAutoFollowOnUserScroll}
             onTouchMove={pauseAutoFollowOnUserScroll}
@@ -1027,8 +1047,8 @@ export const SubtitlePanel = memo(function SubtitlePanel({ subtitles, speakers, 
                           color: uiTheme.text
                         }}
                       >
-                        {multiSelectMode ? (
-                          <span className="subtitle-selection-check shrink-0" style={{ color: selectedSubtitleIdSet.has(sub.id) ? secondaryTextColor : uiTheme.textMuted }}>
+                        {showSelectionControls ? (
+                          <span inert={!multiSelectMode} className="subtitle-selection-check shrink-0" style={{ color: selectedSubtitleIdSet.has(sub.id) ? secondaryTextColor : uiTheme.textMuted }}>
                             {selectedSubtitleIdSet.has(sub.id) ? <CheckSquare size={14} /> : <Square size={14} />}
                           </span>
                         ) : null}
@@ -1136,8 +1156,9 @@ export const SubtitlePanel = memo(function SubtitlePanel({ subtitles, speakers, 
                   <>
                     <div className="flex justify-between items-center mb-2 opacity-70 relative gap-2">
                       <div className="flex items-center gap-2 min-w-0">
-                        {multiSelectMode ? (
+                        {showSelectionControls ? (
                           <button
+                            inert={!multiSelectMode}
                             data-selection-toggle
                             type="button"
                             onClick={(e) => {
@@ -1359,49 +1380,53 @@ export const SubtitlePanel = memo(function SubtitlePanel({ subtitles, speakers, 
           })
         )}
       </div>
-      {searchOpen && <div className="subtitle-search mx-3 mb-2 flex shrink-0 items-center gap-1 rounded-full border py-1 pl-3 pr-2 shadow-md" style={{ backgroundColor: uiTheme.panelBgElevated, borderColor: `${secondaryThemeColor}44` }}>
-        <input
-          value={searchQuery}
-          onChange={(e) => {
-            setSearchQuery(e.target.value);
-            setSearchIndex(0);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') {
-              e.preventDefault();
-              jumpToSearchMatch(e.shiftKey ? -1 : 1);
-            }
-          }}
-          placeholder={t('subtitle.searchPlaceholder')}
-          aria-label={searchLabel}
-          className="min-w-0 flex-1 bg-transparent py-1 text-xs focus:outline-none"
-          style={{ color: uiTheme.text }}
-        />
-        <button
-          type="button"
-          disabled={searchMatches.length === 0}
-          onClick={() => jumpToSearchMatch(-1)}
-          className="p-1 rounded border disabled:opacity-40"
-          style={{ borderColor: `${secondaryThemeColor}33`, color: secondaryTextColor, backgroundColor: `${secondaryThemeColor}12` }}
-          title={t('subtitle.searchPrev')}
-        >
-          <ChevronUp size={14} />
-        </button>
-        <button
-          type="button"
-          disabled={searchMatches.length === 0}
-          onClick={() => jumpToSearchMatch(1)}
-          className="p-1 rounded border disabled:opacity-40"
-          style={{ borderColor: `${secondaryThemeColor}33`, color: secondaryTextColor, backgroundColor: `${secondaryThemeColor}12` }}
-          title={t('subtitle.searchNext')}
-        >
-          <ChevronDown size={14} />
-        </button>
-        <div className="text-[0.625rem] font-mono min-w-[3rem] text-right" style={{ color: secondaryTextColor }}>
-          {searchMatches.length > 0 ? t('subtitle.searchCount', { current: searchIndex + 1, total: searchMatches.length }) : '0/0'}
+      <div className="subtitle-search-slot" inert={!searchOpen}>
+        <div className="min-h-0">
+          <div className="subtitle-search mx-3 mb-2 flex items-center gap-1 rounded-full border py-1 pl-3 pr-2 shadow-md" style={{ backgroundColor: uiTheme.panelBgElevated, borderColor: `${secondaryThemeColor}44` }}>
+            <input
+              value={searchQuery}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setSearchIndex(0);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  jumpToSearchMatch(e.shiftKey ? -1 : 1);
+                }
+              }}
+              placeholder={t('subtitle.searchPlaceholder')}
+              aria-label={searchLabel}
+              className="min-w-0 flex-1 bg-transparent py-1 text-xs focus:outline-none"
+              style={{ color: uiTheme.text }}
+            />
+            <button
+              type="button"
+              disabled={searchMatches.length === 0}
+              onClick={() => jumpToSearchMatch(-1)}
+              className="p-1 rounded border disabled:opacity-40"
+              style={{ borderColor: `${secondaryThemeColor}33`, color: secondaryTextColor, backgroundColor: `${secondaryThemeColor}12` }}
+              title={t('subtitle.searchPrev')}
+            >
+              <ChevronUp size={14} />
+            </button>
+            <button
+              type="button"
+              disabled={searchMatches.length === 0}
+              onClick={() => jumpToSearchMatch(1)}
+              className="p-1 rounded border disabled:opacity-40"
+              style={{ borderColor: `${secondaryThemeColor}33`, color: secondaryTextColor, backgroundColor: `${secondaryThemeColor}12` }}
+              title={t('subtitle.searchNext')}
+            >
+              <ChevronDown size={14} />
+            </button>
+            <div className="text-[0.625rem] font-mono min-w-[3rem] text-right" style={{ color: secondaryTextColor }}>
+              {searchMatches.length > 0 ? t('subtitle.searchCount', { current: searchIndex + 1, total: searchMatches.length }) : '0/0'}
+            </div>
+          </div>
         </div>
-      </div>}
-      <div role="group" aria-label={t('subtitle.title')} className="subtitle-tools flex shrink-0 items-center gap-1 border-t px-3 py-1.5 overflow-x-auto custom-scrollbar" style={{ backgroundColor: uiTheme.panelBgElevated, borderColor: uiTheme.border }}>
+      </div>
+      <div role="group" aria-label={t('subtitle.title')} className="subtitle-tools relative flex shrink-0 items-center gap-1 border-t px-3 py-1.5 overflow-x-auto custom-scrollbar" style={{ backgroundColor: uiTheme.panelBgElevated, borderColor: uiTheme.border }}>
         <Tooltip {...toolTipProps} content={searchLabel}>
           <button type="button" onClick={() => setSearchOpen((v) => !v)} aria-label={searchLabel} aria-pressed={searchOpen}>
             <Search size={14} style={{ color: searchOpen ? themeColor : secondaryTextColor }} />

@@ -1454,6 +1454,8 @@ function WorkspaceSidebar({ open, side, width, borderColor, shadowColor, childre
       className={`relative z-20 h-full shrink-0 overflow-hidden ${side === 'left' ? 'first:z-21 rounded-r-xl pr-px' : 'rounded-l-xl pl-px'}`}>
       {children}
       <div aria-hidden="true" style={{ borderColor }}
+        className={`pointer-events-none absolute top-0 z-20 border-t ${side === 'left' ? 'left-0 right-(--radius-xl)' : 'right-0 left-(--radius-xl)'}`} />
+      <div aria-hidden="true" style={{ borderColor }}
         className={`pointer-events-none absolute inset-y-0 z-20 w-(--radius-xl) border-y ${side === 'left' ? 'right-0 rounded-r-xl border-r' : 'left-0 rounded-l-xl border-l'}`} />
     </div>
   );

@@ -29,19 +29,26 @@ import { AUDIO_VIZ_BAR_LIMITS, AUDIO_VIZ_GAIN_LIMITS, AUDIO_VIZ_SMOOTHING_LIMITS
 
 const EMPTY_BACKGROUND_SLIDES: BackgroundSlideItem[] = [];
 
-function SettingsHeader({ icon: Icon, title, borderColor, children }: {
+interface SettingsTitleProps {
   icon: typeof LayoutTemplate;
   title: string;
   borderColor: string;
-  children: ReactNode;
-}) {
+}
+
+function SettingsTitle({ icon: Icon, title, borderColor }: SettingsTitleProps) {
   return (
-    <div className="settings-fields mx-4 mb-2 max-h-[60%] shrink-0 space-y-2 overflow-y-auto border-b px-0.5 py-2 custom-scrollbar" style={{ borderColor }}>
-      <div className="flex items-center border-b pb-1" style={{ borderColor }}>
-        <h4 className="flex min-h-[2.125rem] items-center gap-2 text-sm font-medium">
-          <Icon size={14} aria-hidden="true" /> {title}
-        </h4>
-      </div>
+    <div className="flex shrink-0 items-center border-b pb-1" style={{ borderColor }}>
+      <h4 className="flex min-h-[2.125rem] items-center gap-2 text-sm font-medium">
+        <Icon size={14} aria-hidden="true" /> {title}
+      </h4>
+    </div>
+  );
+}
+
+function SettingsHeader({ children, ...heading }: SettingsTitleProps & { children: ReactNode }) {
+  return (
+    <div className="settings-fields mx-4 mb-2 max-h-[60%] shrink-0 space-y-2 overflow-y-auto border-b px-0.5 py-2 custom-scrollbar" style={{ borderColor: heading.borderColor }}>
+      <SettingsTitle {...heading} />
       {children}
     </div>
   );
@@ -98,8 +105,8 @@ function AssetSection({ headerRef, hasAssets, label, accent, uiTheme, children }
   return (
     <>
       <div ref={headerRef} data-resized={resized}
-        className="group/assets settings-fields mx-4 mt-3 flex shrink-0 flex-col gap-2 overflow-y-auto rounded-xl border p-3 custom-scrollbar"
-        style={{ backgroundColor: uiTheme.cardBg, borderColor: uiTheme.border, height: resized ? clampHeight(height) : undefined, maxHeight: resized ? undefined : '45%' }}>
+        className="group/assets settings-fields mx-4 flex shrink-0 flex-col gap-2 overflow-y-auto border-b px-0.5 py-2 custom-scrollbar"
+        style={{ borderColor: uiTheme.border, height: resized ? clampHeight(height) : undefined, maxHeight: resized ? undefined : '45%' }}>
         {children}
       </div>
       {hasAssets && (
@@ -1573,7 +1580,7 @@ export const SettingsPanel = memo(function SettingsPanel({
       {!panelCollapsed && activeTab === 'assets' && (
         <AssetSection headerRef={backgroundSectionHeaderRef} hasAssets={backgroundSlides.length > 0}
           label={t('project.resizeAssets')} accent={secondaryTextColor} uiTheme={uiTheme}>
-          <h4 className="setting-heading" style={{ color: uiTheme.text }}>{t('project.insertImages')}</h4>
+          <SettingsTitle icon={ImageIcon} title={t('project.insertImages')} borderColor={uiTheme.border} />
           <div className="grid shrink-0 grid-cols-3 gap-2">
              <button type="button" onClick={() => addBackgroundSlide('image')} data-testid="add-image-asset" title={t('project.addImageAsset')} className="flex min-w-0 items-center justify-center gap-1.5 overflow-hidden whitespace-nowrap px-2 py-2 rounded-lg border text-xs font-medium transition-[background-color,border-color,color,box-shadow,opacity] duration-300" style={{ borderColor: uiTheme.border, backgroundColor: uiTheme.panelBgSubtle, color: secondaryTextColor, boxShadow: `0 0 12px ${themeColor}44` }} onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = `${secondaryThemeColor}14`; e.currentTarget.style.boxShadow = `0 0 20px ${themeColor}66, 0 0 40px ${themeColor}22`; }} onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = uiTheme.panelBgSubtle; e.currentTarget.style.boxShadow = `0 0 12px ${themeColor}44`; }}>
               <ImageIcon size={16} className="shrink-0" /> <span className="truncate">{t('project.addImageAsset')}</span>
