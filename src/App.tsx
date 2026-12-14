@@ -1372,6 +1372,8 @@ function areAnyImportGroupOptionsEnabled(group: Record<string, boolean>) {
   return Object.values(group).some(Boolean);
 }
 
+const sidebarMotion = { duration: 180, easing: 'ease-out' };
+
 function WorkspaceSidebar({ open, side, width, borderColor, shadowColor, children }: {
   open: boolean;
   side: 'left' | 'right';
@@ -1388,6 +1390,12 @@ function WorkspaceSidebar({ open, side, width, borderColor, shadowColor, childre
     const element = panel.current;
     if (!element || previousOpen.current === open) return;
     previousOpen.current = open;
+    const animations = element.getAnimations();
+    const currentX = animations.length ? new DOMMatrixReadOnly(getComputedStyle(element).transform).m41 : null;
+    for (const animation of animations) {
+      animation.onfinish = null;
+      animation.cancel();
+    }
     const resetOverlayStyles = () => {
       element.style.position = '';
       element.style.top = '';
@@ -1398,17 +1406,12 @@ function WorkspaceSidebar({ open, side, width, borderColor, shadowColor, childre
       element.style.willChange = '';
     };
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      element.getAnimations().forEach((animation) => animation.cancel());
       resetOverlayStyles();
       setMounted(open);
       return;
     }
     const hiddenX = side === 'left' ? -width : width;
-    const computedTransform = getComputedStyle(element).transform;
-    const currentX = computedTransform && computedTransform !== 'none'
-      ? new DOMMatrixReadOnly(computedTransform).m41
-      : (mounted ? 0 : hiddenX);
-    element.getAnimations().forEach((animation) => animation.cancel());
+    const startX = currentX ?? (mounted ? 0 : hiddenX);
 
     if (open) {
       resetOverlayStyles();
@@ -1431,17 +1434,15 @@ function WorkspaceSidebar({ open, side, width, borderColor, shadowColor, childre
     element.style.willChange = 'transform';
     const animation = element.animate(
       [
-        { transform: `translateX(${currentX}px)` },
+        { transform: `translateX(${startX}px)` },
         { transform: `translateX(${open ? 0 : hiddenX}px)` },
       ],
-      { duration: 180, easing: 'ease-out', fill: open ? 'none' : 'forwards' },
+      { ...sidebarMotion, fill: open ? 'none' : 'forwards' },
     );
     animation.onfinish = () => {
-      resetOverlayStyles();
-      setMounted(open);
-    };
-    animation.oncancel = () => {
-      element.style.willChange = '';
+      // Stay out of flex layout until React removes the closing panel.
+      if (open) resetOverlayStyles();
+      else setMounted(false);
     };
   }, [open, mounted, side, width]);
 
@@ -1450,6 +1451,7 @@ function WorkspaceSidebar({ open, side, width, borderColor, shadowColor, childre
     <div ref={panel} inert={!open} style={{
       width,
       boxShadow: `${side === 'left' ? 4 : -4}px 3px 12px -3px ${shadowColor}`,
+      clipPath: 'inset(-24px -24px 0)',
     }}
       className={`relative z-20 h-full shrink-0 overflow-hidden ${side === 'left' ? 'first:z-21 rounded-r-xl pr-px' : 'rounded-l-xl pl-px'}`}>
       {children}
@@ -1575,6 +1577,8 @@ function App() {
   const [fontPresets, setFontPresets, fontPresetsRef] = useLiveState<FontPresetMap>(() => config.ui?.fontPresets ?? DEFAULT_UI_CONFIG.fontPresets);
   const [webAudioObjectUrl, setWebAudioObjectUrl, webAudioObjectUrlRef] = useLiveState('');
   const [desktopAudioBlob, setDesktopAudioBlob] = useState<Blob | null>(null);
+  const [readingAudio, setReadingAudio] = useState(false);
+  const [loadingWaveform, setLoadingWaveform] = useState(false);
   const [desktopAudioLoadRevision, setDesktopAudioLoadRevision] = useState(0);
   const desktopAudioLoadRevisionRef = useRef(0);
   const [desktopAudioObjectUrl, setDesktopAudioObjectUrl] = useLiveState('');
@@ -2242,15 +2246,14 @@ const [previewScale, setPreviewScale] = useState(1);
     const frameEl = previewFrameRef.current;
     const prevMetrics = previewVisualMetricsRef.current;
     let startMetrics = prevMetrics;
-    if (frameEl && frameEl.getAnimations().length > 0) {
-      const liveRect = frameEl.getBoundingClientRect();
-      if (liveRect.width > 0 && canvasWidth > 0) {
-        startMetrics = {
-          centerX: liveRect.left + liveRect.width / 2,
-          centerY: liveRect.top + liveRect.height / 2,
-          scale: liveRect.width / canvasWidth,
-        };
-      }
+    if (frameEl && prevMetrics && frameEl.getAnimations().length > 0) {
+      // Flex has already moved the frame. Its transform still uses the previous center.
+      const transform = new DOMMatrixReadOnly(getComputedStyle(frameEl).transform);
+      startMetrics = {
+        centerX: prevMetrics.centerX + transform.m41,
+        centerY: prevMetrics.centerY + transform.m42,
+        scale: transform.a,
+      };
       frameEl.getAnimations().forEach((animation) => animation.cancel());
     }
 
@@ -2272,19 +2275,25 @@ const [previewScale, setPreviewScale] = useState(1);
     const scaleChanged = Math.abs(startMetrics.scale - nextMetrics.scale) > 0.001;
     if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5 && !scaleChanged) return;
 
+    // The opening panel reserves its full width before it slides into view.
+    // Let the canvas travel through that space until both animations settle.
+    const area = previewAreaRef.current!;
+    area.style.overflow = 'visible clip';
     frameEl.style.willChange = 'transform';
     const animation = frameEl.animate(
       [
         { transform: `translate(${dx}px, ${dy}px) scale(${startMetrics.scale})` },
         { transform: `translate(0px, 0px) scale(${nextMetrics.scale})` },
       ],
-      { duration: 180, easing: 'ease-out' },
+      sidebarMotion,
     );
-    const clearWillChange = () => {
+    const restoreClipping = () => {
+      if (frameEl.getAnimations().some(other => other !== animation)) return;
+      area.style.overflow = '';
       frameEl.style.willChange = '';
     };
-    animation.onfinish = clearWillChange;
-    animation.oncancel = clearWillChange;
+    animation.onfinish = restoreClipping;
+    animation.oncancel = restoreClipping;
   }, [showSubtitlePanel, showSettings, shouldHideSidePanels, isInsertImageEditMode, canvasWidth, syncPreviewLayoutMetrics]);
 
   const normalizeSubtitleSpeakerFields = (subtitle: any) => {
@@ -5745,6 +5754,7 @@ const [previewScale, setPreviewScale] = useState(1);
         })()
       : trimmed;
 
+    setReadingAudio(true);
     void window.electron.readBinaryFile({
       filePath: localFsPath,
       projectFilePath: projectPath || null,
@@ -5783,10 +5793,13 @@ const [previewScale, setPreviewScale] = useState(1);
         }
         return '';
       });
+    }).finally(() => {
+      if (!isStaleAudioLoad()) setReadingAudio(false);
     });
 
     return () => {
       cancelled = true;
+      setReadingAudio(false);
       if (nextUrl) {
         URL.revokeObjectURL(nextUrl);
       }
@@ -5882,6 +5895,7 @@ const [previewScale, setPreviewScale] = useState(1);
     return rawPath;
   }, [config.audioPath, projectPath]);
 
+  const showAudioLoading = (readingAudio || loadingWaveform) && !(toastMessage && (toastType === 'error' || toastType === 'warning'));
   const resolvedAudioPath = webAudioObjectUrl
     || desktopAudioObjectUrl
     || (desktopLocalAudioSource ? '' : (resolvePath(config.audioPath) || ''));
@@ -9692,6 +9706,7 @@ const [previewScale, setPreviewScale] = useState(1);
         key={resolvedAudioPath || 'no-audio'}
         audioPath={resolvedAudioPath}
         audioBlob={desktopAudioBlob}
+        onWaveformLoadingChange={setLoadingWaveform}
         waveformSourcePath={desktopLocalAudioSource ? config.audioPath : undefined}
         waveformProjectPath={desktopLocalAudioSource ? projectPath || null : null}
         audioRef={audioRef}
@@ -9958,7 +9973,9 @@ const [previewScale, setPreviewScale] = useState(1);
         onClose={handleCloseStyleManager}
       />}
 
-      {toastMessage && <Toast isDarkMode={isDarkMode} themeColor={themeColor} message={toastMessage} type={toastType} />}
+      {showAudioLoading ? (
+        <Toast isDarkMode={isDarkMode} themeColor={themeColor} message={t('app.audioLoading')} />
+      ) : toastMessage && <Toast isDarkMode={isDarkMode} themeColor={themeColor} message={toastMessage} type={toastType} />}
       {projectResourceCheckModal}
       {unsavedProjectModal}
 

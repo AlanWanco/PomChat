@@ -840,6 +840,7 @@ const computeRemotionBundleFingerprint = (entryPoint) => {
 
   hashFile(path.join(appBaseDir, 'package.json'));
   hashFile(path.join(appBaseDir, 'src', 'fontPresets.ts'));
+  hashFile(path.join(appBaseDir, 'src', 'utils', 'avatarFallback.ts'));
   hashTree(path.join(appBaseDir, 'src', 'remotion'));
   hashTree(path.join(appBaseDir, 'src', 'components', 'chat'));
 
@@ -1226,6 +1227,7 @@ const runRender = async (config) => {
         if (frames) {
           const encoder = attempt.expectedEncoder;
           const total = composition.durationInFrames;
+          attempt.captureMode = 'jpeg-ffconcat';
           attempt.frameReuse = { rendered: frames.length, reused: total - frames.length, total };
           const timings = await renderSparse({
             renderFrames, options: frameOptions, frames, binary: resolveFfmpegBinary(binariesDirectory),
@@ -1242,6 +1244,10 @@ const runRender = async (config) => {
           attempt.encoderSource = 'ffmpegArgs';
         } else await renderMedia({
           ...frameOptions,
+          // Keep alpha exports on the original PNG sequence path. Dynamic MP4
+          // negotiates shared memory with the browser and FFmpeg, with JPEG fallback.
+          disableSharedMemoryCapture: isAlphaExport,
+          disallowParallelEncoding: isAlphaExport,
           codec: renderCodec,
           proResProfile: isMovAlpha ? '4444' : undefined,
           audioCodec: renderAudioCodec,
@@ -1249,8 +1255,14 @@ const runRender = async (config) => {
           overwrite: true,
           ffmpegOverride: ({ type, args }) => {
             if (Array.isArray(args)) {
+              if (type === 'pre-stitcher') {
+                if (args.includes('remotionshm')) attempt.captureMode = 'remotionshm';
+                else if (args.includes('image2pipe')) attempt.captureMode = 'jpeg';
+              } else if (isAlphaExport) {
+                attempt.captureMode = 'png';
+              }
               let videoEncoder = '';
-              for (let index = 0; index < args.length - 1; index += 1) {
+              for (let index = args.lastIndexOf('-i') + 1; index < args.length - 1; index += 1) {
                 if (!['-c:v', '-vcodec', '-codec:v'].includes(args[index])) continue;
                 const encoder = args[index + 1];
                 if (typeof encoder !== 'string' || encoder === 'copy') continue;
@@ -1402,6 +1414,7 @@ const runRender = async (config) => {
     diagnostics.final = finalAttempt;
     diagnostics.expectedEncoder = finalAttempt?.expectedEncoder || null;
     diagnostics.actualEncoder = finalAttempt?.actualEncoder || null;
+    diagnostics.captureMode = finalAttempt?.captureMode || null;
     diagnostics.encoderSource = finalAttempt?.encoderSource || null;
     diagnostics.ffmpegVideoEncoders = finalAttempt?.ffmpegVideoEncoders || [];
     diagnostics.hardwareAccelerated = finalAttempt?.hardwareAccelerated ?? null;

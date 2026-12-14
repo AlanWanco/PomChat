@@ -1383,14 +1383,21 @@ export const SettingsPanel = memo(function SettingsPanel({
     value: boolean,
     onToggle: (next: boolean) => void,
     testId?: string,
-    options?: { disabled?: boolean },
+    options?: { disabled?: boolean; tooltip?: string },
   ) => (
     <div className="col-span-full flex min-w-0 items-center justify-between gap-3">
-      <span className="min-w-0 setting-label break-words" title={label}>{label}</span>
+      {options?.tooltip ? (
+        <Tooltip content={options.tooltip} width={240} className="min-w-0 cursor-help" backgroundColor={uiTheme.panelBgElevated} borderColor={uiTheme.border} textColor={uiTheme.text}>
+          <span className="setting-label break-words">{label}</span>
+        </Tooltip>
+      ) : (
+        <span className="min-w-0 setting-label break-words" title={label}>{label}</span>
+      )}
       <button
         type="button"
         disabled={options?.disabled}
         aria-label={label}
+        aria-description={options?.tooltip}
         aria-pressed={value}
         data-testid={testId}
         onClick={() => onToggle(!value)}
@@ -1658,7 +1665,14 @@ export const SettingsPanel = memo(function SettingsPanel({
                       <span className="shrink-0 inline-flex items-center justify-center text-[0.625rem] cursor-pointer" style={{ color: slide.type === 'text' ? secondaryTextColor : themeColor }} onMouseEnter={(e) => setHoveredLayerPreview(slide.type === 'image' && slide.image ? { type: 'image', x: e.clientX, y: e.clientY, image: previewSrc ?? undefined } : slide.type === 'text' ? { type: 'text', x: e.clientX, y: e.clientY, text: slide.text, textColor: slide.textColor, fontFamily: slide.fontFamily, fontSize: slide.fontSize, fontWeight: slide.fontWeight } : null)}>
                         {slide.type === 'text' ? <Type size={10} /> : <ImageIcon size={10} />}
                       </span>
-                      <span className="flex-1 truncate" style={{ color: isActive ? uiTheme.text : uiTheme.textMuted }}>{label}</span>
+                      <span className="flex min-w-0 flex-1 items-center gap-1">
+                        <span className="truncate" style={{ color: isActive ? uiTheme.text : uiTheme.textMuted }}>{label}</span>
+                        {slide.isTemplate === true && (
+                          <Tooltip content={t('project.templateAssetBadge')} width="max-content" className="inline-flex shrink-0" backgroundColor={uiTheme.panelBgElevated} borderColor={uiTheme.border} textColor={uiTheme.text}>
+                            <LayoutTemplate size={14} color={secondaryTextColor} role="img" aria-label={t('project.templateAssetBadge')} />
+                          </Tooltip>
+                        )}
+                      </span>
                       <button type="button" onClick={(e) => { e.stopPropagation(); updateBackgroundSlide(slide.id, (s) => ({ ...s, visible: s.visible === false })); }} className="shrink-0 p-1 rounded hover:opacity-80" style={{ color: slide.visible === false ? uiTheme.textMuted : secondaryTextColor }} title={slide.visible === false ? t('project.showAsset') : t('project.hideAsset')}>{slide.visible === false ? <EyeOff size={12} /> : <Eye size={12} />}</button>
                       <button type="button" onClick={(e) => { e.stopPropagation(); duplicateBackgroundSlide(slide.id); }} className="shrink-0 p-1 rounded hover:opacity-80" style={{ color: secondaryTextColor }} title={t('project.duplicateAsset')}><Copy size={12} /></button>
                       <button type="button" onClick={(e) => { e.stopPropagation(); removeBackgroundSlide(slide.id); }} className="shrink-0 p-1 rounded hover:opacity-80" style={{ color: '#ef4444' }}><Trash2 size={12} /></button>
@@ -2624,7 +2638,8 @@ export const SettingsPanel = memo(function SettingsPanel({
                           </button>
                         </div>
                         {renderToggleButton(t('project.templateAsset'), currentBackgroundSlide.isTemplate === true,
-                          (next) => updateBackgroundSlide(currentBackgroundSlide.id, (slide) => ({ ...slide, isTemplate: next })), 'asset-template')}
+                          (next) => updateBackgroundSlide(currentBackgroundSlide.id, (slide) => ({ ...slide, isTemplate: next })),
+                          'asset-template', { tooltip: t('project.templateAssetTip') })}
 
                         {(currentBackgroundSlide.type || 'image') === 'image' ? (
                           <div className="space-y-1.5">

@@ -13,6 +13,7 @@ interface PlayerControlsProps {
   audioBlob?: Blob | null;
   waveformSourcePath?: string;
   waveformProjectPath?: string | null;
+  onWaveformLoadingChange?: (loading: boolean) => void;
   audioRef: React.RefObject<HTMLAudioElement | null>;
   duration: number;
   isPlaying: boolean;
@@ -202,6 +203,7 @@ export const PlayerControls = memo(function PlayerControls({
   audioBlob = null,
   waveformSourcePath,
   waveformProjectPath,
+  onWaveformLoadingChange,
   audioRef,
   duration, 
   isPlaying, 
@@ -577,6 +579,14 @@ export const PlayerControls = memo(function PlayerControls({
     // Let WaveSurfer decode the source directly so containers like M4A
     // can still produce peaks even when playback is handled elsewhere.
     const waveformInstance = wavesurfer.current;
+    // A media error before loadedmetadata can leave WaveSurfer's load promise pending.
+    // Decode failures still go through the fallback chain below.
+    const media = waveformInstance.getMediaElement();
+    const finishLoading = () => {
+      if (wavesurfer.current === waveformInstance) onWaveformLoadingChange?.(false);
+    };
+    media.addEventListener('error', finishLoading, { once: true });
+    onWaveformLoadingChange?.(true);
     const loadWaveform = audioBlob
       ? waveformInstance.loadBlob(audioBlob)
       : waveformInstance.load(audioPath);
@@ -626,13 +636,15 @@ export const PlayerControls = memo(function PlayerControls({
       }
 
       console.error('WaveSurfer load failed:', error);
-    });
+    }).finally(finishLoading);
 
     wavesurfer.current.on('interaction', (newTime) => {
       onSeekRef.current(newTime);
     });
 
     return () => {
+      media.removeEventListener('error', finishLoading);
+      onWaveformLoadingChange?.(false);
       window.clearTimeout(readyResetTimer);
       window.clearTimeout(styleTimer1);
       window.clearTimeout(styleTimer2);
@@ -642,7 +654,7 @@ export const PlayerControls = memo(function PlayerControls({
       wsRegions.current = null;
       waveformContainer.innerHTML = '';
     };
-  }, [audioBlob, audioPath, waveformSourcePath, waveformProjectPath, audioRef, applyZoomLevel]);
+  }, [audioBlob, audioPath, waveformSourcePath, waveformProjectPath, audioRef, applyZoomLevel, onWaveformLoadingChange]);
 
   // Repaint WaveSurfer colors and shadow styles in place on theme changes without re-decoding audio.
   useLayoutEffect(() => {
@@ -1277,15 +1289,24 @@ export const PlayerControls = memo(function PlayerControls({
                             const start = edge === 'start';
                             const width = Number.parseFloat(slide.width) * overlayTrackWidth / 100;
                             const offset = Number.parseFloat(slide.left) * overlayTrackWidth / 100 - waveformOverlayMetrics.scrollLeft;
-                            const split = Math.max(16 - offset, Math.min(waveformViewportWidth - offset - 16, width / 2));
-                            const left = start ? Math.max(-offset, Math.min(-8, split - 16))
-                              : Math.min(waveformViewportWidth - offset - 16, Math.max(width - 8, split));
                             const point = start ? 0 : width;
-                            if (point + offset < 0 || point + offset > waveformViewportWidth + 0.5) return null;
+                            const edgeX = offset + point;
+                            if (edgeX < -0.5 || edgeX > waveformViewportWidth + 0.5) return null;
+                            // Keep the flags outside the span. Only the hit areas share a moving midpoint.
+                            const flagWidth = 8;
+                            const lastSlot = waveformViewportWidth - flagWidth;
+                            const split = Math.max(flagWidth, Math.min(lastSlot, offset + width / 2));
+                            const flagX = start ? Math.max(0, Math.min(lastSlot, edgeX) - flagWidth)
+                              : Math.min(lastSlot, Math.max(flagWidth, edgeX));
+                            const hitWidth = Math.min(16, start ? split : waveformViewportWidth - split);
+                            const hitX = start ? Math.max(0, Math.min(flagX - 4, split - hitWidth))
+                              : Math.min(waveformViewportWidth - hitWidth, Math.max(flagX - 4, split));
+                            const left = hitX - offset;
+                            const flagLeft = flagX - hitX;
                             return <button key={edge} type="button"
                               aria-label={slide.name + ' ' + t(start ? 'export.start' : 'export.end')}
                               className="absolute top-1/2 -translate-y-1/2 flex items-center justify-center cursor-ew-resize touch-none"
-                              style={{ left, width: 16, height: 14, color: slide.group === 'background' ? uiTheme.text : secondaryTextColor }}
+                              style={{ left, width: hitWidth, height: 14, color: slide.group === 'background' ? uiTheme.text : secondaryTextColor }}
                               onPointerDown={event => {
                                 event.preventDefault();
                                 event.stopPropagation();
@@ -1296,7 +1317,7 @@ export const PlayerControls = memo(function PlayerControls({
                                 document.body.style.cursor = 'ew-resize';
                               }}>
                               <span className="absolute h-2.5 w-px bg-current" style={{ left: point - left - (start ? 0 : 1) }} />
-                              <svg aria-hidden="true" className="relative" width="8" height="10" viewBox="0 0 8 10">
+                              <svg aria-hidden="true" className="absolute" style={{ left: flagLeft }} width={flagWidth} height="10" viewBox="0 0 8 10">
                                 <path transform={start ? undefined : 'translate(8 0) scale(-1 1)'} d="M1 1H4L7 5L4 9H1Z" fill={uiTheme.panelBgElevated} stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
                               </svg>
                             </button>;

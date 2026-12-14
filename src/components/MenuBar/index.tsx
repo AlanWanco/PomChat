@@ -41,7 +41,9 @@ interface MenuBarProps {
   onOpenGlobalSettings: () => void;
 }
 
-function MenuPopup({ theme, className, children }: {
+function MenuPopup({ theme, className, children, closing, onClosed }: {
+  closing: boolean;
+  onClosed: () => void;
   theme: ThemeTokens;
   className: string;
   children: React.ReactNode;
@@ -64,7 +66,11 @@ function MenuPopup({ theme, className, children }: {
 
   return (
     <div data-menu-popup="true"
-      className={`absolute top-full z-50 mt-1 max-h-[calc(100dvh-3rem)] overflow-y-auto rounded-2xl border p-1.5 shadow-xl custom-scrollbar motion-safe:animate-menu-open ${className}`}
+      inert={closing}
+      onAnimationEnd={event => {
+        if (closing && event.target === event.currentTarget && event.animationName === 'menu-close') onClosed();
+      }}
+      className={`absolute top-full mt-1 max-h-[calc(100dvh-3rem)] overflow-y-auto rounded-2xl border p-1.5 shadow-xl custom-scrollbar ${closing ? 'z-40 pointer-events-none animate-menu-close' : 'z-50 motion-safe:animate-menu-open'} ${className}`}
       style={{ backgroundColor: theme.panelBgElevated, borderColor: theme.border }}
       onPointerOver={highlight}
       onPointerLeave={() => setIndicator(null)}
@@ -117,7 +123,19 @@ export function MenuBar({
   onOpenGlobalSettings
 }: MenuBarProps) {
   const isWebMode = !window.electron;
-  const [activeMenu, setActiveMenu] = useState<string | null>(null);
+  const [{ activeMenu, closingMenu }, setMenus] = useState<{ activeMenu: string | null; closingMenu: string | null }>({ activeMenu: null, closingMenu: null });
+  const setActiveMenu = React.useCallback((next: string | null) => {
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    setMenus(current => current.activeMenu === next ? current : {
+      activeMenu: next,
+      closingMenu: reduceMotion ? null : current.activeMenu,
+    });
+  }, []);
+  const popupProps = (menu: string) => ({
+    theme: uiTheme,
+    closing: closingMenu === menu,
+    onClosed: () => setMenus(current => current.closingMenu === menu ? { ...current, closingMenu: null } : current),
+  });
   const biliup = useBiliupActions();
   const t = (key: string) => translate(language, key);
   const uiTheme = createThemeTokens(themeColor, isDarkMode);
@@ -132,7 +150,7 @@ export function MenuBar({
     const handleClickOutside = () => setActiveMenu(null);
     document.addEventListener('click', handleClickOutside);
     return () => document.removeEventListener('click', handleClickOutside);
-  }, []);
+  }, [setActiveMenu]);
 
   const toggleMenu = (e: React.MouseEvent, menu: string) => {
     e.stopPropagation();
@@ -203,8 +221,8 @@ export function MenuBar({
             {t('menu.file')}
           </button>
           
-          {activeMenu === 'file' && (
-            <MenuPopup theme={uiTheme} className="left-0 w-56 origin-top-left">
+          {(activeMenu === 'file' || closingMenu === 'file') && (
+            <MenuPopup {...popupProps('file')} className="left-0 w-56 origin-top-left">
               <button onClick={() => executeAction(onNewProject)}>
                 <Plus size={14} /> {t('menu.newProject')}
               </button>
@@ -271,8 +289,8 @@ export function MenuBar({
             {t('menu.edit')}
           </button>
 
-          {activeMenu === 'edit' && (
-            <MenuPopup theme={uiTheme} className="left-0 w-48 origin-top-left">
+          {(activeMenu === 'edit' || closingMenu === 'edit') && (
+            <MenuPopup {...popupProps('edit')} className="left-0 w-48 origin-top-left">
               <button
                 onClick={() => executeAction(onUndo)}
                 disabled={!canUndo}
@@ -300,8 +318,8 @@ export function MenuBar({
             {t('menu.subtitle')}
           </button>
 
-          {activeMenu === 'subtitle' && (
-            <MenuPopup theme={uiTheme} className="left-1/2 w-56 -translate-x-1/2 origin-top sm:left-0 sm:translate-x-0 sm:origin-top-left">
+          {(activeMenu === 'subtitle' || closingMenu === 'subtitle') && (
+            <MenuPopup {...popupProps('subtitle')} className="left-1/2 w-56 -translate-x-1/2 origin-top sm:left-0 sm:translate-x-0 sm:origin-top-left">
               <button
                 onClick={() => executeAction(onAddSubtitle)}
                 disabled={!projectPath}
@@ -354,8 +372,8 @@ export function MenuBar({
             {t('menu.export')}
           </button>
           
-          {activeMenu === 'export' && (
-            <MenuPopup theme={uiTheme} className="right-0 w-52 origin-top-right sm:right-auto sm:left-0 sm:origin-top-left">
+          {(activeMenu === 'export' || closingMenu === 'export') && (
+            <MenuPopup {...popupProps('export')} className="right-0 w-52 origin-top-right sm:right-auto sm:left-0 sm:origin-top-left">
               <button onClick={() => executeAction(biliup.open)} disabled={isWebMode}>
                 <Upload size={14} /> {t('biliup.settings')}
               </button>
