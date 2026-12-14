@@ -949,19 +949,65 @@ const runRender = async (config) => {
   };
 
   const hardwareStrategy = resolveHardwareStrategy();
-  const cpuFallbackStrategy = { hardwareAcceleration: 'disable', gl: 'swiftshader' };
-  const isHardwareAccelerationError = (error) => {
+  const isBrowserGlError = (error, failedStage) => {
+    const message = (error && error.message ? error.message : '').toLowerCase();
+    if (failedStage === 'browser') {
+      return true;
+    }
+    return (
+      message.includes('gpu process') ||
+      message.includes('angle') ||
+      message.includes('swiftshader') ||
+      message.includes('webgl') ||
+      message.includes('egl') ||
+      message.includes('vulkan') ||
+      message.includes('opengl') ||
+      message.includes('d3d11') ||
+      message.includes('direct3d')
+    );
+  };
+  const isVideoEncoderError = (error) => {
     const message = (error && error.message ? error.message : '').toLowerCase();
     return (
       message.includes('hardware acceleration') ||
+      message.includes('hardware encoder') ||
       message.includes('nvenc') ||
       message.includes('nvcuda') ||
       message.includes('libcuda') ||
       message.includes('videotoolbox') ||
-      message.includes('gpu process') ||
-      message.includes('angle') ||
-      message.includes('swiftshader')
+      message.includes('error while opening encoder') ||
+      message.includes('failed to initialize encoder') ||
+      message.includes('no capable devices found')
     );
+  };
+  const resolveNextFallbackStrategy = (strategy, error, failedStage, isAlphaExport) => {
+    const canFallbackGl = strategy.gl !== 'swiftshader';
+    const canFallbackEncoder = !isAlphaExport && strategy.hardwareAcceleration !== 'disable';
+    const glFailed = canFallbackGl && isBrowserGlError(error, failedStage);
+    const encoderFailed = canFallbackEncoder && isVideoEncoderError(error);
+
+    if (glFailed && !encoderFailed) {
+      return {
+        strategy: { ...strategy, gl: 'swiftshader' },
+        reason: 'Browser GPU/ANGLE unavailable, falling back to SwiftShader',
+        progressLabel: 'Browser GPU unavailable, retrying with SwiftShader',
+      };
+    }
+    if (encoderFailed && !glFailed) {
+      return {
+        strategy: { ...strategy, hardwareAcceleration: 'disable' },
+        reason: 'Hardware video encoder unavailable, falling back to software encoder',
+        progressLabel: 'Hardware encoder unavailable, retrying with software encoder',
+      };
+    }
+    if (glFailed || encoderFailed) {
+      return {
+        strategy: { hardwareAcceleration: 'disable', gl: 'swiftshader' },
+        reason: 'GPU and hardware encoder unavailable, falling back to CPU',
+        progressLabel: 'GPU unavailable, retrying with CPU',
+      };
+    }
+    return null;
   };
 
   try {
@@ -1040,6 +1086,7 @@ const runRender = async (config) => {
       attempts: [],
       fallbackUsed: false,
       fallbackReason: null,
+      fallbackReasons: [],
       logMessages: [],
     };
     let activeAttempt = null;
@@ -1105,24 +1152,29 @@ const runRender = async (config) => {
         ffmpegVideoEncoders: [],
         quality: null,
         phaseMs: {},
+        failedStage: null,
+        error: null,
         success: false,
       };
       diagnostics.attempts.push(attempt);
       activeAttempt = attempt;
 
-      sendProgress(0.06, 'Launching browser');
-      const browserStartedAt = Date.now();
-      const browser = await openBrowser('chrome', {
-        browserExecutable,
-        chromiumOptions: {
-          disableWebSecurity: true,
-          gl: strategy.gl,
-        },
-        logLevel: 'error',
-      });
-      attempt.phaseMs.browser = Date.now() - browserStartedAt;
-
+      let currentStage = 'browser';
+      let browser = null;
       try {
+        sendProgress(0.06, 'Launching browser');
+        const browserStartedAt = Date.now();
+        browser = await openBrowser('chrome', {
+          browserExecutable,
+          chromiumOptions: {
+            disableWebSecurity: true,
+            gl: strategy.gl,
+          },
+          logLevel: 'error',
+        });
+        attempt.phaseMs.browser = Date.now() - browserStartedAt;
+
+        currentStage = 'composition';
         sendProgress(0.08, 'Resolving composition');
         const compositionStartedAt = Date.now();
         const composition = await selectComposition({
@@ -1158,6 +1210,7 @@ const runRender = async (config) => {
             : {};
         attempt.quality = { ...qualityOptions };
 
+        currentStage = 'render';
         const renderStartedAt = Date.now();
         await renderMedia({
           serveUrl,
@@ -1248,8 +1301,14 @@ const runRender = async (config) => {
         attempt.success = true;
 
         return composition;
+      } catch (error) {
+        attempt.failedStage = currentStage;
+        attempt.error = error && error.message ? error.message : String(error);
+        throw error;
       } finally {
-        await browser.close({ silent: true }).catch(() => undefined);
+        if (browser) {
+          await browser.close({ silent: true }).catch(() => undefined);
+        }
       }
     };
 
@@ -1258,19 +1317,33 @@ const runRender = async (config) => {
     if (cancelRequested) {
       throw new Error('Export cancelled');
     }
-    let usedStrategy = hardwareStrategy;
-    try {
-      composition = await renderOnce(usedStrategy);
-    } catch (error) {
-      if (usedStrategy.hardwareAcceleration !== 'disable' && isHardwareAccelerationError(error)) {
-        console.warn('GPU strategy failed, retrying CPU fallback:', error && error.message ? error.message : error);
-        diagnostics.fallbackUsed = true;
-        diagnostics.fallbackReason = 'GPU or hardware encoder unavailable';
-        sendProgress(0.15, 'GPU unavailable, retrying with CPU');
-        usedStrategy = cpuFallbackStrategy;
+    let usedStrategy = { ...hardwareStrategy };
+    const attemptedStrategies = new Set();
+    while (true) {
+      const strategyKey = `${usedStrategy.gl}:${isAlphaExport ? 'disable' : usedStrategy.hardwareAcceleration}`;
+      attemptedStrategies.add(strategyKey);
+      try {
         composition = await renderOnce(usedStrategy);
-      } else {
-        throw error;
+        break;
+      } catch (error) {
+        if (cancelRequested) {
+          throw error;
+        }
+        const failedStage = activeAttempt?.failedStage || 'render';
+        const fallback = resolveNextFallbackStrategy(usedStrategy, error, failedStage, isAlphaExport);
+        if (!fallback) {
+          throw error;
+        }
+        const nextKey = `${fallback.strategy.gl}:${isAlphaExport ? 'disable' : fallback.strategy.hardwareAcceleration}`;
+        if (attemptedStrategies.has(nextKey)) {
+          throw error;
+        }
+        console.warn(`${fallback.reason}:`, error && error.message ? error.message : error);
+        diagnostics.fallbackUsed = true;
+        diagnostics.fallbackReason = fallback.reason;
+        diagnostics.fallbackReasons.push(fallback.reason);
+        sendProgress(0.15, fallback.progressLabel);
+        usedStrategy = fallback.strategy;
       }
     }
 
@@ -1343,7 +1416,7 @@ const runRender = async (config) => {
         elapsedMs,
         realTimeFactor,
         renderDiagnostics: diagnostics,
-        message: `Exported ${composition.width}x${composition.height} @ ${composition.fps}fps in ${(elapsedMs / 1000).toFixed(2)}s (${realTimeFactor.toFixed(2)}x realtime), encoder ${encoderLabel} (${accelerationLabel}), GL ${diagnostics.browserGl || 'unknown'}${diagnostics.fallbackUsed ? ', CPU fallback' : ''}${muxedAudioMode ? `, audio ${muxedAudioMode}` : ''}`,
+        message: `Exported ${composition.width}x${composition.height} @ ${composition.fps}fps in ${(elapsedMs / 1000).toFixed(2)}s (${realTimeFactor.toFixed(2)}x realtime), encoder ${encoderLabel} (${accelerationLabel}), GL ${diagnostics.browserGl || 'unknown'}${diagnostics.fallbackUsed ? `, fallback (${diagnostics.fallbackReason || 'software'})` : ''}${muxedAudioMode ? `, audio ${muxedAudioMode}` : ''}`,
       },
     });
   } finally {

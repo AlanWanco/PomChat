@@ -77,6 +77,15 @@ function getAvatarGifTranscodeDir() {
   fs.mkdirSync(dir, { recursive: true });
   return dir;
 }
+function getRemotionPersistentCacheDirs() {
+  const cacheRoot = path.join(os.homedir(), '.config', 'pomchat', 'cache');
+  return [
+    path.join(cacheRoot, 'remotion-bundles'),
+    path.join(cacheRoot, 'remotion-compositor-bin'),
+    path.join(cacheRoot, 'background-video-transcodes'),
+  ];
+}
+
 
 function getExportLogDir() {
   const dir = path.join(os.homedir(), '.config', 'pomchat', 'export-logs');
@@ -1688,7 +1697,9 @@ ipcMain.handle('get-render-cache-info', async () => {
   const avatarGifStats = getPathSizeStats(avatarGifDir);
   const presetAvatarStats = getPathSizeStats(presetAvatarDir);
 
-  const remotionEntries = getPomchatRemotionTempEntries();
+  const remotionTempEntries = getPomchatRemotionTempEntries();
+  const remotionPersistentCacheDirs = getRemotionPersistentCacheDirs().filter((dir) => fs.existsSync(dir));
+  const remotionEntries = [...remotionTempEntries, ...remotionPersistentCacheDirs];
   const remotionStats = remotionEntries.reduce((acc, entryPath) => {
     const stat = getPathSizeStats(entryPath);
     return {
@@ -1734,6 +1745,14 @@ ipcMain.handle('clear-render-cache', async (_event, type: 'remote-assets' | 'rem
     const targets = getPomchatRemotionTempEntries();
     targets.forEach((entryPath) => {
       fs.rmSync(entryPath, { recursive: true, force: true });
+    });
+    getRemotionPersistentCacheDirs().forEach((dir) => {
+      if (!fs.existsSync(dir)) return;
+      for (const name of fs.readdirSync(dir)) {
+        const entryPath = path.join(dir, name);
+        fs.rmSync(entryPath, { recursive: true, force: true });
+        targets.push(entryPath);
+      }
     });
     return { cleared: true, type, targets };
   }
