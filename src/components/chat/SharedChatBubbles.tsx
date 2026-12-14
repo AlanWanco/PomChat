@@ -989,7 +989,7 @@ interface ChatMessageBubbleProps {
   renderBubble: (args: BubbleRenderArgs) => React.ReactNode;
 }
 
-export function ChatMessageBubble({
+export const ChatMessageBubble = React.memo(function ChatMessageBubble({
   item,
   speaker,
   currentTime,
@@ -1356,7 +1356,26 @@ export function ChatMessageBubble({
       ) : null}
     </div>
   );
-}
+}, (prev, next) => (
+  prev.item.key === next.item.key
+  && prev.item.start === next.item.start
+  && prev.item.end === next.item.end
+  && prev.item.text === next.item.text
+  && prev.item.speakerId === next.item.speakerId
+  && prev.speaker === next.speaker
+  && prev.currentTime === next.currentTime
+  && prev.canvasWidth === next.canvasWidth
+  && prev.layoutScale === next.layoutScale
+  && prev.chatLayout === next.chatLayout
+  && prev.fallbackAvatarBorderColor === next.fallbackAvatarBorderColor
+  && prev.prevSpeakerId === next.prevSpeakerId
+  && prev.nextSpeakerId === next.nextSpeakerId
+  && prev.isLatestVisible === next.isLatestVisible
+  && prev.bubbleMaxWidthOverridePx === next.bubbleMaxWidthOverridePx
+  && prev.renderInlineImage === next.renderInlineImage
+  && prev.renderAvatar === next.renderAvatar
+  && prev.renderBubble === next.renderBubble
+));
 
 interface ChatAnnotationBubbleProps {
   item: SharedChatItem;
@@ -1368,7 +1387,7 @@ interface ChatAnnotationBubbleProps {
   renderBubble?: (args: BubbleRenderArgs) => React.ReactNode;
 }
 
-export function ChatAnnotationBubble({ item, speaker, currentTime, layoutScale, chatLayout, renderInlineImage, renderBubble }: ChatAnnotationBubbleProps) {
+export const ChatAnnotationBubble = React.memo(function ChatAnnotationBubble({ item, speaker, currentTime, layoutScale, chatLayout, renderInlineImage, renderBubble }: ChatAnnotationBubbleProps) {
   const bubbleScale = chatLayout?.bubbleScale ?? 1.5;
   const bubbleLineHeight = chatLayout?.bubbleLineHeight ?? BUBBLE_TEXT_LINE_HEIGHT;
   const combinedScale = Math.max(MIN_LAYOUT_SCALE, layoutScale) * bubbleScale;
@@ -1459,4 +1478,16 @@ export function ChatAnnotationBubble({ item, speaker, currentTime, layoutScale, 
       <div style={bubbleArgs.contentStyle}>{bubbleArgs.children}</div>
     </div>
   );
-}
+}, (prev, next) => (
+  prev.item.key === next.item.key
+  && prev.item.start === next.item.start
+  && prev.item.end === next.item.end
+  && prev.item.text === next.item.text
+  && prev.item.speakerId === next.item.speakerId
+  && prev.speaker === next.speaker
+  && prev.currentTime === next.currentTime
+  && prev.layoutScale === next.layoutScale
+  && prev.chatLayout === next.chatLayout
+  && prev.renderInlineImage === next.renderInlineImage
+  && prev.renderBubble === next.renderBubble
+));

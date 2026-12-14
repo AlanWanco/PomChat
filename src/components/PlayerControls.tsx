@@ -248,11 +248,9 @@ export const PlayerControls = memo(function PlayerControls({
   const hasStartRangeSubtitle = Boolean(rangeSubtitle && rangeSubtitle.start >= 0);
   const hasEndRangeSubtitle = Boolean(rangeSubtitle && rangeSubtitle.end >= 0);
   const rangeTooltipStyle = {
-    backgroundColor: isDarkMode ? 'rgba(17, 24, 39, 0.78)' : 'rgba(255, 255, 255, 0.78)',
+    backgroundColor: isDarkMode ? 'rgba(17, 24, 39, 0.95)' : 'rgba(255, 255, 255, 0.96)',
     color: uiTheme.text,
-    border: `1px solid ${rgba(secondaryThemeColor, 0.3)}`,
-    backdropFilter: 'blur(14px) saturate(140%)',
-    WebkitBackdropFilter: 'blur(14px) saturate(140%)'
+    border: `1px solid ${rgba(secondaryThemeColor, 0.3)}`
   };
 
   useEffect(() => {

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 type TooltipPlacement = 'top' | 'bottom' | 'right-top';
@@ -12,6 +12,10 @@ interface TooltipProps {
   borderColor: string;
   textColor: string;
   className?: string;
+  delayMs?: number;
+  preserveWhitespace?: boolean;
+  onlyWhenTruncated?: boolean;
+  maxHeight?: number | string;
 }
 
 export function Tooltip({
@@ -22,12 +26,59 @@ export function Tooltip({
   backgroundColor,
   borderColor,
   textColor,
-  className = ''
+  className = '',
+  delayMs = 0,
+  preserveWhitespace = false,
+  onlyWhenTruncated = false,
+  maxHeight
 }: TooltipProps) {
   const triggerRef = useRef<HTMLSpanElement | null>(null);
   const tooltipRef = useRef<HTMLSpanElement | null>(null);
   const [visible, setVisible] = useState(false);
   const [coords, setCoords] = useState<{ left: number; top: number }>({ left: 0, top: 0 });
+  const showTimerRef = useRef<number | null>(null);
+
+  const clearShowTimer = () => {
+    if (showTimerRef.current !== null) {
+      window.clearTimeout(showTimerRef.current);
+      showTimerRef.current = null;
+    }
+  };
+
+  const isTriggerTruncated = () => {
+    if (!onlyWhenTruncated) {
+      return true;
+    }
+    const trigger = triggerRef.current;
+    if (!trigger) {
+      return false;
+    }
+    const target = (trigger.firstElementChild as HTMLElement | null) ?? trigger;
+    return target.scrollWidth > target.clientWidth + 1 || target.scrollHeight > target.clientHeight + 1;
+  };
+
+  const scheduleShow = () => {
+    clearShowTimer();
+    if (!isTriggerTruncated()) {
+      return;
+    }
+    if (delayMs <= 0) {
+      setVisible(true);
+      return;
+    }
+    showTimerRef.current = window.setTimeout(() => {
+      showTimerRef.current = null;
+      if (isTriggerTruncated()) {
+        setVisible(true);
+      }
+    }, delayMs);
+  };
+
+  useEffect(() => () => {
+    if (showTimerRef.current !== null) {
+      window.clearTimeout(showTimerRef.current);
+    }
+  }, []);
 
   useLayoutEffect(() => {
     if (!visible || !triggerRef.current || !tooltipRef.current) {
@@ -75,10 +126,21 @@ export function Tooltip({
     <span
       ref={triggerRef}
       className={`m-0 ${className}`}
-      onMouseEnter={() => setVisible(true)}
-      onMouseLeave={() => setVisible(false)}
-      onFocus={() => setVisible(true)}
-      onBlur={() => setVisible(false)}
+      onMouseEnter={scheduleShow}
+      onMouseLeave={() => {
+        clearShowTimer();
+        setVisible(false);
+      }}
+      onFocus={() => {
+        clearShowTimer();
+        if (isTriggerTruncated()) {
+          setVisible(true);
+        }
+      }}
+      onBlur={() => {
+        clearShowTimer();
+        setVisible(false);
+      }}
     >
       {children}
       {visible && typeof document !== 'undefined' ? createPortal(
@@ -94,15 +156,16 @@ export function Tooltip({
             border: `1px solid ${borderColor}`,
             backgroundColor,
             color: textColor,
-            backdropFilter: 'blur(14px) saturate(140%)',
-            WebkitBackdropFilter: 'blur(14px) saturate(140%)',
+            maxHeight,
+            overflow: maxHeight !== undefined ? 'hidden' : undefined,
             boxShadow: '0 10px 24px rgba(0, 0, 0, 0.18)',
             borderRadius: 12,
             padding: '10px 12px',
             fontSize: 11,
             lineHeight: 1.45,
             fontWeight: 400,
-            whiteSpace: 'normal'
+            whiteSpace: preserveWhitespace ? 'pre-wrap' : 'normal',
+            overflowWrap: 'anywhere'
           }}
         >
           {content}

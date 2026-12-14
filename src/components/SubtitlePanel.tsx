@@ -3,8 +3,8 @@ import { Dialog } from './ui/Dialog';
 import { hasOpenDialog } from '../utils/dialogStack';
 import { TimeInput } from './ui/TimeInput';
 import { parseTimeInput } from '../utils/timeInput';
-import { FileText, Clock, MousePointer2, Check, Trash2, Search, ChevronUp, ChevronDown, X, List, CheckSquare, Square, Eye, EyeOff, Eraser } from 'lucide-react';
-import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from 'react';
+import { FileText, Clock, MousePointer2, Check, Trash2, Search, ChevronUp, ChevronDown, X, List, CheckSquare, Square, Eye, EyeOff, Eraser, LocateFixed } from 'lucide-react';
+import { memo, useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import type { SubtitleItem } from '../hooks/useAssSubtitle';
 import { translate, type Language } from '../i18n';
@@ -18,7 +18,9 @@ import { captureTextInsertion, insertTextUndoably } from '../utils/undoableTextI
 interface SubtitlePanelProps {
   subtitles: SubtitleItem[];
   speakers: Record<string, SharedChatSpeaker>;
-  currentTime: number;
+  currentTime?: number;
+  activeSubtitleId?: string;
+  activePlayingSubtitleIds?: ReadonlySet<string>;
   isDarkMode: boolean;
   language: Language;
   themeColor: string;
@@ -68,7 +70,7 @@ const getSpeakerIndicatorStyle = (speaker: SharedChatSpeaker | undefined) => {
   };
 };
 
-export function SubtitlePanel({ subtitles, speakers, currentTime, isDarkMode, language, themeColor, secondaryThemeColor, onSeek, onUpdateSubtitle, onDuplicateSubtitle, onDeleteSubtitle, onBulkDeleteSubtitles, onBulkUpdateSpeaker, onBulkUpdateVisibility, onCreateBubbleSnapshot, editingSub, setEditingSub, compactMode, onCompactModeChange, projectPath = null, projectAssetsCacheEnabled = false, showToast }: SubtitlePanelProps) {
+export const SubtitlePanel = memo(function SubtitlePanel({ subtitles, speakers, currentTime, activeSubtitleId, activePlayingSubtitleIds, isDarkMode, language, themeColor, secondaryThemeColor, onSeek, onUpdateSubtitle, onDuplicateSubtitle, onDeleteSubtitle, onBulkDeleteSubtitles, onBulkUpdateSpeaker, onBulkUpdateVisibility, onCreateBubbleSnapshot, editingSub, setEditingSub, compactMode, onCompactModeChange, projectPath = null, projectAssetsCacheEnabled = false, showToast }: SubtitlePanelProps) {
   const t = (key: string, vars?: Record<string, string | number>) => translate(language, key, vars);
   const uiTheme = createThemeTokens(themeColor, isDarkMode);
   const [inlineEditingId, setInlineEditingId] = useState<string | null>(null);
@@ -80,6 +82,7 @@ export function SubtitlePanel({ subtitles, speakers, currentTime, isDarkMode, la
   const [multiSelectMode, setMultiSelectMode] = useState(false);
   const [selectedSubtitleIds, setSelectedSubtitleIds] = useState<string[]>([]);
   const [lastSelectedSubtitleId, setLastSelectedSubtitleId] = useState<string | null>(null);
+  const [autoFollow, setAutoFollow] = useState(true);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const compactListRef = useRef<HTMLDivElement>(null);
   const projectPathRef = useRef(projectPath);
@@ -89,7 +92,11 @@ export function SubtitlePanel({ subtitles, speakers, currentTime, isDarkMode, la
   const [compactScrollTop, setCompactScrollTop] = useState(0);
   const [compactViewportHeight, setCompactViewportHeight] = useState(0);
   const COMPACT_ROW_HEIGHT = 34;
-  const searchMatches = subtitles.filter((sub) => sub.text.toLowerCase().includes(searchQuery.trim().toLowerCase()));
+  const searchMatches = useMemo(() => {
+    const normalized = searchQuery.trim().toLowerCase();
+    if (!normalized) return subtitles;
+    return subtitles.filter((sub) => sub.text.toLowerCase().includes(normalized));
+  }, [subtitles, searchQuery]);
   const currentSearchMatchId = searchQuery.trim() && searchMatches.length > 0 ? searchMatches[searchIndex % searchMatches.length]?.id : undefined;
   const allSpeakerOptions = useMemo(() => Object.entries(speakers), [speakers]);
   const bulkSpeakerOptions = useMemo(() => allSpeakerOptions, [allSpeakerOptions]);
@@ -216,32 +223,38 @@ export function SubtitlePanel({ subtitles, speakers, currentTime, isDarkMode, la
     }
   }, [compactMode, subtitles]);
   
-  // Find current or most recently active subtitle
-  let activeSubId: string | undefined;
-  for (let i = subtitles.length - 1; i >= 0; i--) {
-    if (currentTime >= subtitles[i].start) {
-      activeSubId = subtitles[i].id;
-      break;
+  // Find current or most recently active subtitle (prefer precomputed prop to avoid 60fps re-renders)
+  const activeSubId = useMemo(() => {
+    if (activeSubtitleId !== undefined || currentTime === undefined) {
+      return activeSubtitleId;
     }
-  }
-
-  useEffect(() => {
-    if (activeSubId && !inlineEditingId) {
-      scrollToSubtitle(activeSubId);
+    for (let i = subtitles.length - 1; i >= 0; i--) {
+      if (currentTime >= subtitles[i].start) {
+        return subtitles[i].id;
+      }
     }
-  }, [activeSubId, inlineEditingId, scrollToSubtitle]);
+    return undefined;
+  }, [activeSubtitleId, currentTime, subtitles]);
 
+  const prevCompactModeRef = useRef(compactMode);
   useEffect(() => {
-    if (!activeSubId || inlineEditingId) {
+    const compactModeChanged = prevCompactModeRef.current !== compactMode;
+    prevCompactModeRef.current = compactMode;
+    if (!autoFollow || !activeSubId || inlineEditingId) {
       return;
     }
+    if (compactModeChanged) {
+      const rafId = window.requestAnimationFrame(() => {
+        scrollToSubtitle(activeSubId);
+      });
+      return () => window.cancelAnimationFrame(rafId);
+    }
+    scrollToSubtitle(activeSubId);
+  }, [autoFollow, compactMode, activeSubId, inlineEditingId, scrollToSubtitle]);
 
-    const timer = window.setTimeout(() => {
-      scrollToSubtitle(activeSubId);
-    }, 0);
-
-    return () => window.clearTimeout(timer);
-  }, [compactMode, activeSubId, inlineEditingId, scrollToSubtitle]);
+  const pauseAutoFollowOnUserScroll = useCallback(() => {
+    setAutoFollow((prev) => (prev ? false : prev));
+  }, []);
 
   useEffect(() => {
     if (!compactMode || !compactListRef.current) {
@@ -697,7 +710,7 @@ export function SubtitlePanel({ subtitles, speakers, currentTime, isDarkMode, la
           <FileText size={16} />
           <span className="inline-flex items-center gap-1">
             {t('subtitle.title')}
-            <Tooltip content={t('subtitle.titleTip')} placement="bottom" width={288} backgroundColor={isDarkMode ? 'rgba(17, 24, 39, 0.78)' : 'rgba(255, 255, 255, 0.78)'} borderColor={`${secondaryThemeColor}33`} textColor={uiTheme.text}>
+            <Tooltip content={t('subtitle.titleTip')} placement="bottom" width={288} backgroundColor={isDarkMode ? 'rgba(17, 24, 39, 0.95)' : 'rgba(255, 255, 255, 0.96)'} borderColor={`${secondaryThemeColor}33`} textColor={uiTheme.text}>
               <span className="inline-flex h-4 w-4 cursor-help items-center justify-center rounded-full border text-[0.625rem] font-semibold" style={{ borderColor: `${secondaryThemeColor}66`, color: secondaryThemeColor, backgroundColor: `${secondaryThemeColor}14` }}>?</span>
             </Tooltip>
           </span>
@@ -724,6 +737,22 @@ export function SubtitlePanel({ subtitles, speakers, currentTime, isDarkMode, la
             title={multiSelectMode ? t('subtitle.multiSelectClose') : t('subtitle.multiSelectOpen')}
           >
             <CheckSquare size={14} style={{ color: multiSelectMode ? themeColor : secondaryThemeColor }} />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (autoFollow) {
+                setAutoFollow(false);
+                return;
+              }
+              setAutoFollow(true);
+              if (activeSubId) {
+                scrollToSubtitle(activeSubId);
+              }
+            }}
+            title={autoFollow ? t('subtitle.autoFollowOn') : t('subtitle.autoFollowOff')}
+          >
+            <LocateFixed size={14} style={{ color: autoFollow ? secondaryThemeColor : themeColor, opacity: autoFollow ? 1 : 0.75 }} />
           </button>
         </h2>
         <div className="text-xs opacity-60">{t('subtitle.count', { count: subtitles.length })}</div>
@@ -861,12 +890,14 @@ export function SubtitlePanel({ subtitles, speakers, currentTime, isDarkMode, la
         </div>}
       </div>}
       
-      <div ref={scrollContainerRef} className="flex-1 overflow-y-auto p-2 custom-scrollbar space-y-2">
+      <div ref={scrollContainerRef} onWheel={pauseAutoFollowOnUserScroll} onTouchMove={pauseAutoFollowOnUserScroll} className="flex-1 overflow-y-auto p-2 custom-scrollbar space-y-2">
         {compactMode ? (
           <div
             ref={compactListRef}
             className="h-full overflow-y-auto custom-scrollbar rounded-md border"
             style={{ borderColor: `${secondaryThemeColor}33`, backgroundColor: uiTheme.cardBg }}
+            onWheel={pauseAutoFollowOnUserScroll}
+            onTouchMove={pauseAutoFollowOnUserScroll}
             onScroll={(e) => setCompactScrollTop(e.currentTarget.scrollTop)}
           >
             {subtitles.length === 0 ? (
@@ -875,7 +906,7 @@ export function SubtitlePanel({ subtitles, speakers, currentTime, isDarkMode, la
               <div style={{ height: `${compactTotalHeight}px`, position: 'relative' }}>
                 <div style={{ transform: `translateY(${compactVisibleStart * COMPACT_ROW_HEIGHT}px)` }}>
                   {compactVisibleRows.map((sub) => {
-                    const isActive = currentTime >= sub.start && currentTime <= sub.end;
+                    const isActive = activePlayingSubtitleIds ? activePlayingSubtitleIds.has(sub.id) : (currentTime !== undefined && currentTime >= sub.start && currentTime <= sub.end);
                     const isFocused = focusedSubtitleId === sub.id || (focusedSubtitleId === null && activeSubId === sub.id);
                     const isSelected = selectedSubtitleIdSet.has(sub.id);
                     const isSearchMatched = currentSearchMatchId === sub.id;
@@ -955,7 +986,20 @@ export function SubtitlePanel({ subtitles, speakers, currentTime, isDarkMode, la
                           buttonClassName="max-w-[8rem] px-1 rounded text-[0.625rem] shrink-0 focus:outline-none cursor-pointer"
                           buttonStyle={getSpeakerIndicatorStyle(speaker)}
                         />
-                        <span className="truncate opacity-90">{sub.text}</span>
+                        <Tooltip
+                          content={sub.text}
+                          delayMs={2000}
+                          preserveWhitespace
+                          onlyWhenTruncated
+                          maxHeight="60vh"
+                          width={320}
+                          backgroundColor={isDarkMode ? 'rgba(17, 24, 39, 0.94)' : 'rgba(255, 255, 255, 0.96)'}
+                          borderColor={`${secondaryThemeColor}55`}
+                          textColor={uiTheme.text}
+                          className="min-w-0"
+                        >
+                          <span className="block truncate opacity-90">{sub.text}</span>
+                        </Tooltip>
                       </div>
                     );
                   })}
@@ -967,7 +1011,7 @@ export function SubtitlePanel({ subtitles, speakers, currentTime, isDarkMode, la
           <div className="p-8 text-center text-xs opacity-50">{t('subtitle.empty')}</div>
         ) : (
           subtitles.map((sub) => {
-            const isActive = currentTime >= sub.start && currentTime <= sub.end;
+            const isActive = activePlayingSubtitleIds ? activePlayingSubtitleIds.has(sub.id) : (currentTime !== undefined && currentTime >= sub.start && currentTime <= sub.end);
             const isFocused = focusedSubtitleId === sub.id || (focusedSubtitleId === null && activeSubId === sub.id);
             const isSelected = selectedSubtitleIdSet.has(sub.id);
             const isInlineEditing = inlineEditingId === sub.id;
@@ -989,17 +1033,20 @@ export function SubtitlePanel({ subtitles, speakers, currentTime, isDarkMode, la
                    isRegionEditing ? (isDarkMode ? 'bg-gray-800 border-green-500 shadow-[0_0_10px_rgba(34,197,94,0.2)]' : 'bg-green-50 border-green-400 shadow-sm') :
                     (isActive ? `cursor-pointer` : `${hoverClass} cursor-pointer`)}
                 `}
-                style={isInlineEditing
-                  ? { borderColor: `${themeColor}88`, backgroundColor: `${themeColor}${isDarkMode ? '18' : '10'}` }
-                  : isFocused
-                    ? { borderColor: `${secondaryThemeColor}CC`, backgroundColor: `${secondaryThemeColor}${isDarkMode ? '38' : '20'}`, boxShadow: `0 0 0 2px ${secondaryThemeColor}55, 0 8px 24px ${secondaryThemeColor}28`, opacity: sub.visible === false ? 0.72 : 1 }
-                    : isSelected
-                      ? { borderColor: `${secondaryThemeColor}88`, backgroundColor: `${secondaryThemeColor}${isDarkMode ? '2A' : '18'}`, boxShadow: `0 4px 16px ${secondaryThemeColor}1C`, opacity: sub.visible === false ? 0.72 : 1 }
-                      : currentSearchMatchId === sub.id
-                        ? { borderColor: `${secondaryThemeColor}88`, backgroundColor: `${secondaryThemeColor}${isDarkMode ? '18' : '10'}`, boxShadow: `0 6px 18px ${secondaryThemeColor}18`, opacity: sub.visible === false ? 0.62 : 1 }
-                        : isActive
-                          ? { borderColor: `${themeColor}88`, backgroundColor: `${themeColor}${isDarkMode ? '22' : '14'}`, boxShadow: `0 6px 18px ${secondaryThemeColor}18`, opacity: sub.visible === false ? 0.62 : 1 }
-                          : { backgroundColor: uiTheme.cardBg, borderColor: uiTheme.border, opacity: sub.visible === false ? 0.62 : 1 }}
+                style={{
+                  contain: 'layout style',
+                  ...(isInlineEditing
+                    ? { borderColor: `${themeColor}88`, backgroundColor: `${themeColor}${isDarkMode ? '18' : '10'}` }
+                    : isFocused
+                      ? { borderColor: `${secondaryThemeColor}CC`, backgroundColor: `${secondaryThemeColor}${isDarkMode ? '38' : '20'}`, boxShadow: `0 0 0 2px ${secondaryThemeColor}55, 0 8px 24px ${secondaryThemeColor}28`, opacity: sub.visible === false ? 0.72 : 1 }
+                      : isSelected
+                        ? { borderColor: `${secondaryThemeColor}88`, backgroundColor: `${secondaryThemeColor}${isDarkMode ? '2A' : '18'}`, boxShadow: `0 4px 16px ${secondaryThemeColor}1C`, opacity: sub.visible === false ? 0.72 : 1 }
+                        : currentSearchMatchId === sub.id
+                          ? { borderColor: `${secondaryThemeColor}88`, backgroundColor: `${secondaryThemeColor}${isDarkMode ? '18' : '10'}`, boxShadow: `0 6px 18px ${secondaryThemeColor}18`, opacity: sub.visible === false ? 0.62 : 1 }
+                          : isActive
+                            ? { borderColor: `${themeColor}88`, backgroundColor: `${themeColor}${isDarkMode ? '22' : '14'}`, boxShadow: `0 6px 18px ${secondaryThemeColor}18`, opacity: sub.visible === false ? 0.62 : 1 }
+                            : { backgroundColor: uiTheme.cardBg, borderColor: uiTheme.border, opacity: sub.visible === false ? 0.62 : 1 })
+                }}
               >
                 {!isInlineEditing && (
                   <>
@@ -1118,7 +1165,20 @@ export function SubtitlePanel({ subtitles, speakers, currentTime, isDarkMode, la
                         buttonClassName="px-1.5 py-0.5 rounded text-[0.625rem] self-start shrink-0 font-bold focus:outline-none cursor-pointer max-w-[12rem]"
                         buttonStyle={getSpeakerIndicatorStyle(speaker)}
                       />
-                      <p className="leading-relaxed line-clamp-3 whitespace-pre-wrap">{sub.text}</p>
+                      <Tooltip
+                        content={sub.text}
+                        delayMs={2000}
+                        preserveWhitespace
+                        onlyWhenTruncated
+                        maxHeight="60vh"
+                        width={320}
+                        backgroundColor={isDarkMode ? 'rgba(17, 24, 39, 0.94)' : 'rgba(255, 255, 255, 0.96)'}
+                        borderColor={`${secondaryThemeColor}55`}
+                        textColor={uiTheme.text}
+                        className="min-w-0"
+                      >
+                        <span className="leading-relaxed line-clamp-3 whitespace-pre-wrap">{sub.text}</span>
+                      </Tooltip>
                     </div>
                   </>
                 )}
@@ -1432,4 +1492,4 @@ export function SubtitlePanel({ subtitles, speakers, currentTime, isDarkMode, la
       ) : null}
     </div>
   );
-}
+});

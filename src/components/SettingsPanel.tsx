@@ -3,7 +3,7 @@ import { handleAvatarError } from '../utils/avatarFallback';
 import { NumberInput } from './ui/NumberInput';
 import { parseTimeInput } from '../utils/timeInput';
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { useState, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
+import { memo, useState, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Settings, Image as ImageIcon, Users, Save, Moon, Sun, Trash2, Plus, X, Check, ArrowLeftRight, LayoutTemplate, Type, Box, Layout, FolderOpen, Clock3, Pencil, Copy, Eye, EyeOff, SkipForward, User, AudioLines } from 'lucide-react';
 import { translate, type Language } from '../i18n';
@@ -112,6 +112,7 @@ interface SettingsPanelProps {
   onTogglePanelCollapsed?: () => void;
   onSeek?: (time: number) => void;
   currentTime?: number;
+  getCurrentTime?: () => number;
   activeInsertImageId?: string | null;
   focusInsertImageSettingsKey?: number;
   onActiveInsertImageChange?: (id: string | null) => void;
@@ -133,7 +134,7 @@ interface SettingsPanelProps {
 }
 
 
-export function SettingsPanel({ 
+export const SettingsPanel = memo(function SettingsPanel({ 
   config, onConfigChange, onConfigPreviewChange, onHistoryInteractionStart, onHistoryInteractionEnd, onConfigAndPresetsChange,
   isDarkMode, language, themeColor, secondaryThemeColor, autoSaveProject, uiFontScale, proxy, onThemeColorChange, onSecondaryThemeColorChange, onAutoSaveProjectChange, onUiFontScaleChange, onProxyChange, onLanguageChange, onThemeChange, 
   onProjectAssetsCacheEnabledChange,
@@ -146,6 +147,7 @@ export function SettingsPanel({
   panelCollapsed = false, onTogglePanelCollapsed,
   onSeek,
   currentTime = 0,
+  getCurrentTime,
   activeInsertImageId,
   focusInsertImageSettingsKey = 0,
   onActiveInsertImageChange,
@@ -165,6 +167,7 @@ export function SettingsPanel({
   copyLocalAssetsCount = 0,
   refreshRemoteAssetCacheCount = 0,
 }: SettingsPanelProps) {
+  const readCurrentTime = () => (getCurrentTime ? getCurrentTime() : currentTime);
   const t = (key: string, vars?: Record<string, string | number>) => translate(language, key, vars);
   const uiTheme = createThemeTokens(themeColor, isDarkMode);
   const projectIdentity = `${projectPath || ''}\u0000${config?.projectId || ''}`;
@@ -505,7 +508,7 @@ export function SettingsPanel({
 
   const addBackgroundSlide = (type: 'image' | 'text' | 'audio-viz' = 'image') => {
     const nextIndex = backgroundSlides.length + 1;
-    const defaultStart = Math.max(0, Number(currentTime.toFixed(2)));
+    const defaultStart = Math.max(0, Number(readCurrentTime().toFixed(2)));
     const defaultEnd = Number((defaultStart + 30).toFixed(2));
     const maxBackgroundOrder = Math.max(-1, ...backgroundSlides.filter((item: any) => item.layer === 'background').map((item: any) => item.backgroundOrder ?? 0));
     const maxOverlayOrder = Math.max(-1, ...backgroundSlides.filter((item: any) => item.layer !== 'background').map((item: any) => item.overlayOrder ?? 0));
@@ -1323,7 +1326,7 @@ export function SettingsPanel({
             </div>
             <div
               className="ml-[3px] max-w-0 overflow-hidden rounded-lg border opacity-0 shadow-sm translate-x-[-4px] transition-[max-width,opacity,transform] duration-[420ms] ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:max-w-[220px] group-hover:translate-x-0 group-hover:opacity-100 group-focus-within:max-w-[220px] group-focus-within:translate-x-0 group-focus-within:opacity-100"
-              style={{ backgroundColor: `${uiTheme.panelBgElevated}f6`, borderColor: uiTheme.border, boxShadow: `0 8px 24px ${uiTheme.shadow}, 0 0 0 1px ${secondaryThemeColor}14, 0 0 42px ${secondaryThemeColor}2e`, backdropFilter: 'blur(12px)', transformOrigin: 'left top' }}
+              style={{ backgroundColor: `${uiTheme.panelBgElevated}f6`, borderColor: uiTheme.border, boxShadow: `0 8px 24px ${uiTheme.shadow}, 0 0 0 1px ${secondaryThemeColor}14, 0 0 42px ${secondaryThemeColor}2e`, transformOrigin: 'left top' }}
             >
               <div className="flex min-w-[160px] flex-col p-1.5">
                 {visibleSettingsSections.map((section) => {
@@ -2466,8 +2469,8 @@ export function SettingsPanel({
                               const duration = (currentBackgroundSlide.end ?? 0) - (currentBackgroundSlide.start ?? 0);
                               updateBackgroundSlide(currentBackgroundSlide.id, (slide) => ({
                                 ...slide,
-                                start: Number(currentTime.toFixed(2)),
-                                end: Number((Number(currentTime.toFixed(2)) + Math.max(0.01, duration)).toFixed(2)),
+                                start: Number(readCurrentTime().toFixed(2)),
+                                end: Number((Number(readCurrentTime().toFixed(2)) + Math.max(0.01, duration)).toFixed(2)),
                               }));
                             }} className="shrink-0 h-8 rounded-md border px-2 text-xs transition-colors inline-flex items-center justify-center" title={t('project.shiftToCurrentTime')} style={{ borderColor: uiTheme.border, backgroundColor: uiTheme.panelBg, color: uiTheme.text }}>
                               <SkipForward size={14} style={{ color: secondaryThemeColor, transform: 'scaleX(-1)' }} />
@@ -2485,7 +2488,7 @@ export function SettingsPanel({
                               <button type="button" onClick={() => onSeek?.(currentBackgroundSlide.start ?? 0)} className="px-2 border rounded-md text-xs shrink-0" style={{ borderColor: uiTheme.border, backgroundColor: uiTheme.panelBg }} title={t('project.jumpToTime')}>
                                 <Clock3 size={12} />
                               </button>
-                              <button type="button" onClick={() => updateBackgroundSlide(currentBackgroundSlide.id, (slide) => ({ ...slide, start: Number(currentTime.toFixed(2)) }))} className="px-2 border rounded-md text-xs shrink-0" style={{ borderColor: uiTheme.border, backgroundColor: uiTheme.panelBg }} title={t('project.useCurrentTime')}>
+                              <button type="button" onClick={() => updateBackgroundSlide(currentBackgroundSlide.id, (slide) => ({ ...slide, start: Number(readCurrentTime().toFixed(2)) }))} className="px-2 border rounded-md text-xs shrink-0" style={{ borderColor: uiTheme.border, backgroundColor: uiTheme.panelBg }} title={t('project.useCurrentTime')}>
                                 <SkipForward size={12} style={{ color: secondaryThemeColor, transform: 'scaleX(-1)' }} />
                               </button>
                             </div>
@@ -2499,7 +2502,7 @@ export function SettingsPanel({
                               <button type="button" onClick={() => onSeek?.(currentBackgroundSlide.end ?? 0)} className="px-2 border rounded-md text-xs shrink-0" style={{ borderColor: uiTheme.border, backgroundColor: uiTheme.panelBg }} title={t('project.jumpToTime')}>
                                 <Clock3 size={12} />
                               </button>
-                              <button type="button" onClick={() => updateBackgroundSlide(currentBackgroundSlide.id, (slide) => ({ ...slide, end: Math.max(slide.start ?? 0, Number(currentTime.toFixed(2))) }))} className="px-2 border rounded-md text-xs shrink-0" style={{ borderColor: uiTheme.border, backgroundColor: uiTheme.panelBg }} title={t('project.useCurrentTime')}>
+                              <button type="button" onClick={() => updateBackgroundSlide(currentBackgroundSlide.id, (slide) => ({ ...slide, end: Math.max(slide.start ?? 0, Number(readCurrentTime().toFixed(2))) }))} className="px-2 border rounded-md text-xs shrink-0" style={{ borderColor: uiTheme.border, backgroundColor: uiTheme.panelBg }} title={t('project.useCurrentTime')}>
                                 <SkipForward size={12} style={{ color: secondaryThemeColor }} />
                               </button>
                             </div>
@@ -3802,4 +3805,4 @@ export function SettingsPanel({
       )}
     </div>
   );
-}
+});

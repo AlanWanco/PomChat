@@ -720,6 +720,14 @@ const sanitizeProjectOverrides = (value: unknown) => {
 
   return overrides;
 };
+const PREVIEW_VIDEO_SRC_RE = /\.(mp4|webm|mov|mkv|m4v)(\?|$)/i;
+
+const renderPreviewBubble = ({ outerStyle, contentStyle, children }: { outerStyle: React.CSSProperties; contentStyle: React.CSSProperties; children: React.ReactNode }) => (
+  <div style={{ ...outerStyle, pointerEvents: 'none' }}>
+    <div style={{ ...contentStyle, pointerEvents: 'none' }}>{children}</div>
+  </div>
+);
+
 
 function PreviewAvatar({
   src,
@@ -4845,10 +4853,6 @@ const [previewScale, setPreviewScale] = useState(1);
     }
   }
 
-  function resolveProjectAssetPath(value: string | undefined): string | undefined {
-    return resolveAssetPathAgainstProject(value, projectPathRef.current);
-  }
-
   const looksLikeLocalFsPath = useCallback((value: string | undefined) => {
     const trimmed = String(value || '').trim();
     if (!trimmed) return false;
@@ -5535,18 +5539,19 @@ const [previewScale, setPreviewScale] = useState(1);
     });
   }, []);
 
-  const resolvePath = (path: string | undefined): string | undefined => {
+  const resolvePath = useCallback((path: string | undefined): string | undefined => {
     if (!path) return undefined;
 
     const trimmed = path.trim();
     if (!trimmed) return undefined;
 
-    if (cachedRemoteAssetsRef.current[trimmed]) {
-      return resolveLocalPreviewPath(cachedRemoteAssetsRef.current[trimmed]);
+    const cached = cachedRemoteAssetsRef.current[trimmed] ?? cachedRemoteAssets[trimmed];
+    if (cached) {
+      return resolveLocalPreviewPath(cached);
     }
 
-    return resolveLocalPreviewPath(resolveProjectAssetPath(trimmed));
-  };
+    return resolveLocalPreviewPath(resolveAssetPathAgainstProject(trimmed, projectPathRef.current ?? projectPath));
+  }, [cachedRemoteAssets, cachedRemoteAssetsRef, projectPath, projectPathRef]);
 
   useEffect(() => {
     if (!window.electron) {
@@ -7955,6 +7960,186 @@ const [previewScale, setPreviewScale] = useState(1);
       maskSize: '100% 100%',
     } as React.CSSProperties;
   }, [previewChatLayout?.topFadeEnabled, previewChatLayout?.topFadeHeight]);
+  const activeSubtitleId = useMemo(() => {
+    for (let i = subtitles.length - 1; i >= 0; i--) {
+      if (currentTime >= subtitles[i].start) {
+        return subtitles[i].id;
+      }
+    }
+    return undefined;
+  }, [subtitles, currentTime]);
+
+  const activePlayingSubtitleIdsKey = useMemo(() => {
+    const ids: string[] = [];
+    for (let i = 0; i < subtitles.length; i++) {
+      const sub = subtitles[i];
+      if (currentTime >= sub.start && currentTime <= sub.end) {
+        ids.push(sub.id);
+      }
+    }
+    return ids.join('\0');
+  }, [subtitles, currentTime]);
+
+  const activePlayingSubtitleIds = useMemo<ReadonlySet<string>>(
+    () => new Set(activePlayingSubtitleIdsKey ? activePlayingSubtitleIdsKey.split('\0') : []),
+    [activePlayingSubtitleIdsKey]
+  );
+
+  const latestPanelHandlersRef = useRef({
+    previewRenderTime,
+    handleUpdateSubtitle,
+    handleDeleteSubtitle,
+    handleDuplicateSubtitle,
+    handleBulkDeleteSubtitles,
+    handleBulkUpdateSubtitleSpeaker,
+    handleBulkUpdateSubtitleVisibility,
+    handleSaveConfig,
+    pushHistorySnapshot,
+    markProjectDirty,
+    previewHistoryChange,
+    flushPendingDebouncedConfigCommit,
+    applyTrackedConfigUpdater,
+    editingSub,
+  });
+  useLayoutEffect(() => {
+    latestPanelHandlersRef.current = {
+      previewRenderTime,
+      handleUpdateSubtitle,
+      handleDeleteSubtitle,
+      handleDuplicateSubtitle,
+      handleBulkDeleteSubtitles,
+      handleBulkUpdateSubtitleSpeaker,
+      handleBulkUpdateSubtitleVisibility,
+      handleSaveConfig,
+      pushHistorySnapshot,
+      markProjectDirty,
+      previewHistoryChange,
+      flushPendingDebouncedConfigCommit,
+      applyTrackedConfigUpdater,
+      editingSub,
+    };
+  });
+
+  const getPreviewCurrentTime = useCallback(() => latestPanelHandlersRef.current.previewRenderTime, []);
+  const handleHistoryInteractionStart = useCallback(() => {
+    pointerInteractionRef.current = true;
+  }, []);
+  const handleHistoryInteractionEnd = useCallback(() => {
+    pointerInteractionRef.current = false;
+    if (!isNumberEditing()) {
+      latestPanelHandlersRef.current.flushPendingDebouncedConfigCommit();
+    }
+  }, []);
+  const handleAutoSaveProjectChangeStable = useCallback((enabled: boolean) => {
+    latestPanelHandlersRef.current.pushHistorySnapshot();
+    setAutoSaveProject(enabled);
+    latestPanelHandlersRef.current.markProjectDirty();
+  }, [setAutoSaveProject]);
+  const handleUiFontScaleChangeStable = useCallback((value: number) => {
+    latestPanelHandlersRef.current.previewHistoryChange('uiFontScale', () => setUiFontScale(value));
+  }, [setUiFontScale]);
+  const handleCloseSettingsStable = useCallback(() => setShowSettings(false), []);
+  const handleToggleMobileBottomPanelStable = useCallback(() => {
+    setIsMobileBottomPanelCollapsed((prev) => !prev);
+  }, []);
+  const handleEditInsertImagePanelStable = useCallback((id: string) => {
+    openInsertImageEditorAtStart(id);
+  }, [openInsertImageEditorAtStart]);
+  const handleEditInsertImagePlayerStable = useCallback((id: string) => {
+    openInsertImageEditorAtStart(id, { ensureSettingsVisible: true, ensureProjectTab: true });
+  }, [openInsertImageEditorAtStart]);
+  const handleSaveConfigStable = useCallback((options?: { silent?: boolean }) => {
+    latestPanelHandlersRef.current.handleSaveConfig(options);
+  }, []);
+  const handleUpdateSubtitleStable = useCallback((id: string, updates: Parameters<typeof handleUpdateSubtitle>[1]) => {
+    return latestPanelHandlersRef.current.handleUpdateSubtitle(id, updates);
+  }, []);
+  const handleDeleteSubtitleStable = useCallback((id: string) => {
+    return latestPanelHandlersRef.current.handleDeleteSubtitle(id);
+  }, []);
+  const handleDuplicateSubtitleStable = useCallback((id: string) => {
+    return latestPanelHandlersRef.current.handleDuplicateSubtitle(id);
+  }, []);
+  const handleBulkDeleteSubtitlesStable = useCallback((ids: string[]) => {
+    return latestPanelHandlersRef.current.handleBulkDeleteSubtitles(ids);
+  }, []);
+  const handleBulkUpdateSubtitleSpeakerStable = useCallback((ids: string[], speakerId: string) => {
+    return latestPanelHandlersRef.current.handleBulkUpdateSubtitleSpeaker(ids, speakerId);
+  }, []);
+  const handleBulkUpdateSubtitleVisibilityStable = useCallback((ids: string[], visible: boolean) => {
+    return latestPanelHandlersRef.current.handleBulkUpdateSubtitleVisibility(ids, visible);
+  }, []);
+  const handlePlayPausePlayer = useCallback(() => {
+    setIsPlaying((prev) => !prev);
+  }, []);
+  const handleResetPlayer = useCallback(() => {
+    handleSeek(0);
+    setIsPlaying(false);
+  }, [handleSeek]);
+  const handleBackgroundSlidesChangePlayer = useCallback((slides: Array<{ id: string; start: number; end: number }>) => {
+    latestPanelHandlersRef.current.applyTrackedConfigUpdater((prev) => ({
+      ...prev,
+      background: {
+        ...(prev?.background || DEFAULT_PROJECT_CONFIG.background),
+        slides: (prev?.background?.slides || []).map((slide: BackgroundSlideItem) => {
+          const next = slides.find((item) => item.id === slide.id);
+          return next ? { ...slide, start: next.start, end: next.end } : slide;
+        })
+      }
+    }));
+  }, []);
+  const handleEditingSubChangePlayer = useCallback((start: number, end: number) => {
+    const currentEditingSub = latestPanelHandlersRef.current.editingSub;
+    if (currentEditingSub) {
+      setEditingSub({ ...currentEditingSub, start, end });
+      latestPanelHandlersRef.current.handleUpdateSubtitle(currentEditingSub.id, { start, end, duration: Number((end - start).toFixed(2)) });
+    }
+  }, []);
+
+  const playerBackgroundSlides = useMemo(() => backgroundSlides.map((slide: BackgroundSlideItem, index: number) => ({
+    id: slide.id,
+    start: slide.start,
+    end: slide.end,
+    name: (slide.name || '').trim() || translate(
+      DEFAULT_I18N_LANGUAGE,
+      slide.type === 'text' ? 'defaults.textAssetName' : slide.type === 'audio-viz' ? 'defaults.audioVizAssetName' : 'defaults.imageAssetName',
+      { index: index + 1 },
+    ),
+    type: slide.type || 'image',
+    image: slide.image ? resolvePath(slide.image) : undefined,
+    text: slide.text,
+    layer: slide.layer || 'background',
+    backgroundOrder: slide.backgroundOrder ?? index,
+    overlayOrder: slide.overlayOrder ?? index,
+  })), [backgroundSlides, resolvePath]);
+
+  const renderPreviewStaticInlineImage = useCallback(({ src, alt, key, style }: { src: string; alt: string; key?: string; style: React.CSSProperties }) => (
+    <PreviewInlineMedia key={key || src} src={resolvePath(src) || src} alt={alt} currentTime={0} isPlaying={false} style={style} />
+  ), [resolvePath]);
+
+  const previewStaticAvatarRenderers = useMemo(() => {
+    const renderers: Record<string, (args: { src: string; alt: string; style: React.CSSProperties }) => React.ReactNode> = {};
+    const bubbleScale = previewChatLayout?.bubbleScale ?? 1.5;
+    const combinedScale = Math.max(0.1, 1) * bubbleScale;
+    const speakersMap = (config.speakers || {}) as Record<string, { style?: { avatarBorderWidth?: number | string; avatarBorderColor?: string } }>;
+    for (const [speakerId, speaker] of Object.entries(speakersMap)) {
+      const borderWidth = speaker?.style?.avatarBorderWidth != null
+        ? Math.round(parseFloat(String(speaker.style.avatarBorderWidth)) * combinedScale)
+        : Math.max(2, Math.round(4 * combinedScale));
+      const borderColor = speaker?.style?.avatarBorderColor || '#ffffff';
+      renderers[speakerId] = ({ src, alt, style }) => (
+        <PreviewAvatar
+          src={resolvePath(src) || src}
+          alt={alt}
+          currentTime={0}
+          isPlaying={false}
+          style={{ ...style, pointerEvents: 'none', boxSizing: 'border-box', border: `${borderWidth}px solid ${borderColor}`, backgroundColor: borderColor }}
+        />
+      );
+    }
+    return renderers;
+  }, [config.speakers, previewChatLayout?.bubbleScale, resolvePath]);
+
   const handleAppDragOver = (e: React.DragEvent<HTMLDivElement>) => {
     if (e.dataTransfer.types.includes('application/x-pomchat-insert-image-tab')) {
       return;
@@ -8181,8 +8366,8 @@ const [previewScale, setPreviewScale] = useState(1);
                 onConfigPreviewChange={applyDebouncedConfigChange}
                 audioVizStatus={audioVizStatus}
                 audioDuration={duration}
-                onHistoryInteractionStart={() => { pointerInteractionRef.current = true; }}
-                onHistoryInteractionEnd={() => { pointerInteractionRef.current = false; if (!isNumberEditing()) flushPendingDebouncedConfigCommit(); }}
+                onHistoryInteractionStart={handleHistoryInteractionStart}
+                onHistoryInteractionEnd={handleHistoryInteractionEnd}
                 isDarkMode={isDarkMode}
                 language={language}
                 themeColor={themeColor}
@@ -8192,23 +8377,17 @@ const [previewScale, setPreviewScale] = useState(1);
                 proxy={proxyState}
                 onThemeColorChange={handleThemeColorChangeTracked}
                 onSecondaryThemeColorChange={handleSecondaryThemeColorChangeTracked}
-                onAutoSaveProjectChange={(enabled: boolean) => {
-                  pushHistorySnapshot();
-                  setAutoSaveProject(enabled);
-                  markProjectDirty();
-                }}
+                onAutoSaveProjectChange={handleAutoSaveProjectChangeStable}
                 uiFontScale={uiFontScale}
-                onUiFontScaleChange={(value: number) => {
-                  previewHistoryChange('uiFontScale', () => setUiFontScale(value));
-                }}
+                onUiFontScaleChange={handleUiFontScaleChangeStable}
                 onProjectAssetsCacheEnabledChange={handleProjectAssetsCacheEnabledChangeTracked}
                 onProxyChange={handleProxyChangeTracked}
                 onLanguageChange={handleLanguageChangeTracked}
                 onThemeChange={handleThemeModeChangeTracked}
                 settingsPosition={settingsPosition}
                 onPositionChange={handlePositionChangeTracked}
-                onClose={() => setShowSettings(false)}
-                onSave={handleSaveConfig}
+                onClose={handleCloseSettingsStable}
+                onSave={handleSaveConfigStable}
                 showToast={showToast}
                 presets={presets}
                 onPresetsChange={handlePresetsChangeTracked}
@@ -8374,19 +8553,20 @@ const [previewScale, setPreviewScale] = useState(1);
             <div style={{ width: subtitleWidth }} className="h-full border-r border-gray-800 shrink-0 flex flex-col min-h-0 overflow-hidden">
               <SubtitlePanel 
                 subtitles={subtitles}
-                currentTime={currentTime}
+                activeSubtitleId={activeSubtitleId}
+                activePlayingSubtitleIds={activePlayingSubtitleIds}
                 isDarkMode={isDarkMode}
                 language={language}
                 themeColor={themeColor}
                 secondaryThemeColor={secondaryThemeColor}
                 speakers={config.speakers}
                 onSeek={handleSeek} 
-                onUpdateSubtitle={handleUpdateSubtitle}
-                onDuplicateSubtitle={handleDuplicateSubtitle}
-                onDeleteSubtitle={handleDeleteSubtitle}
-                onBulkDeleteSubtitles={handleBulkDeleteSubtitles}
-                onBulkUpdateSpeaker={handleBulkUpdateSubtitleSpeaker}
-                onBulkUpdateVisibility={handleBulkUpdateSubtitleVisibility}
+                onUpdateSubtitle={handleUpdateSubtitleStable}
+                onDuplicateSubtitle={handleDuplicateSubtitleStable}
+                onDeleteSubtitle={handleDeleteSubtitleStable}
+                onBulkDeleteSubtitles={handleBulkDeleteSubtitlesStable}
+                onBulkUpdateSpeaker={handleBulkUpdateSubtitleSpeakerStable}
+                onBulkUpdateVisibility={handleBulkUpdateSubtitleVisibilityStable}
                 onCreateBubbleSnapshot={handleOpenBubbleSnapshot}
                 editingSub={editingSub}
                 setEditingSub={setEditingSub}
@@ -8421,15 +8601,9 @@ const [previewScale, setPreviewScale] = useState(1);
                 proxy={proxyState}
                 onThemeColorChange={handleThemeColorChangeTracked}
                 onSecondaryThemeColorChange={handleSecondaryThemeColorChangeTracked}
-                onAutoSaveProjectChange={(enabled: boolean) => {
-                  pushHistorySnapshot();
-                   setAutoSaveProject(enabled);
-                   markProjectDirty();
-                  }}
+                onAutoSaveProjectChange={handleAutoSaveProjectChangeStable}
                     uiFontScale={uiFontScale}
-                    onUiFontScaleChange={(value: number) => {
-                      previewHistoryChange('uiFontScale', () => setUiFontScale(value));
-                    }}
+                    onUiFontScaleChange={handleUiFontScaleChangeStable}
                     onProjectAssetsCacheEnabledChange={handleProjectAssetsCacheEnabledChangeTracked}
                    onProxyChange={handleProxyChangeTracked}
                 onLanguageChange={handleLanguageChangeTracked}
@@ -8451,13 +8625,11 @@ const [previewScale, setPreviewScale] = useState(1);
                    onSelectImage={handleSelectImage}
                 onOpenPresetInStyleManager={openStyleManagerAtPreset}
                    onSeek={handleSeek}
-                   currentTime={previewRenderTime}
-                   activeInsertImageId={activeInsertImageId}
-                   focusInsertImageSettingsKey={focusInsertImageSettingsKey}
-                   onActiveInsertImageChange={setActiveInsertImageId}
-                    onEditInsertImage={(id) => {
-                      openInsertImageEditorAtStart(id);
-                    }}
+                  getCurrentTime={getPreviewCurrentTime}
+                  activeInsertImageId={activeInsertImageId}
+                  focusInsertImageSettingsKey={focusInsertImageSettingsKey}
+                  onActiveInsertImageChange={setActiveInsertImageId}
+                    onEditInsertImage={handleEditInsertImagePanelStable}
                     onAlignInsertAsset={alignInsertImageSlide}
                     resolveAssetSrc={resolvePath}
                      projectPath={projectPath}
@@ -8574,19 +8746,20 @@ const [previewScale, setPreviewScale] = useState(1);
               >
                 <SubtitlePanel
                   subtitles={subtitles}
-                  currentTime={currentTime}
+                  activeSubtitleId={activeSubtitleId}
+                  activePlayingSubtitleIds={activePlayingSubtitleIds}
                   isDarkMode={isDarkMode}
                   language={language}
                   themeColor={themeColor}
                   secondaryThemeColor={secondaryThemeColor}
                   speakers={config.speakers}
                   onSeek={handleSeek}
-                  onUpdateSubtitle={handleUpdateSubtitle}
-                  onDuplicateSubtitle={handleDuplicateSubtitle}
-                  onDeleteSubtitle={handleDeleteSubtitle}
-                  onBulkDeleteSubtitles={handleBulkDeleteSubtitles}
-                  onBulkUpdateSpeaker={handleBulkUpdateSubtitleSpeaker}
-                  onBulkUpdateVisibility={handleBulkUpdateSubtitleVisibility}
+                  onUpdateSubtitle={handleUpdateSubtitleStable}
+                  onDuplicateSubtitle={handleDuplicateSubtitleStable}
+                  onDeleteSubtitle={handleDeleteSubtitleStable}
+                  onBulkDeleteSubtitles={handleBulkDeleteSubtitlesStable}
+                  onBulkUpdateSpeaker={handleBulkUpdateSubtitleSpeakerStable}
+                  onBulkUpdateVisibility={handleBulkUpdateSubtitleVisibilityStable}
                   onCreateBubbleSnapshot={handleOpenBubbleSnapshot}
                   editingSub={editingSub}
                   setEditingSub={setEditingSub}
@@ -8618,8 +8791,8 @@ const [previewScale, setPreviewScale] = useState(1);
                   onConfigPreviewChange={applyDebouncedConfigChange}
                 audioVizStatus={audioVizStatus}
                 audioDuration={duration}
-                onHistoryInteractionStart={() => { pointerInteractionRef.current = true; }}
-                onHistoryInteractionEnd={() => { pointerInteractionRef.current = false; if (!isNumberEditing()) flushPendingDebouncedConfigCommit(); }}
+                onHistoryInteractionStart={handleHistoryInteractionStart}
+                onHistoryInteractionEnd={handleHistoryInteractionEnd}
                   isDarkMode={isDarkMode}
                    language={language}
                    themeColor={themeColor}
@@ -8629,22 +8802,16 @@ const [previewScale, setPreviewScale] = useState(1);
                    proxy={proxyState}
                    onThemeColorChange={handleThemeColorChangeTracked}
                    onSecondaryThemeColorChange={handleSecondaryThemeColorChangeTracked}
-                    onAutoSaveProjectChange={(enabled: boolean) => {
-                      pushHistorySnapshot();
-                      setAutoSaveProject(enabled);
-                      markProjectDirty();
-                    }}
+                    onAutoSaveProjectChange={handleAutoSaveProjectChangeStable}
                     uiFontScale={uiFontScale}
-                    onUiFontScaleChange={(value: number) => {
-                      previewHistoryChange('uiFontScale', () => setUiFontScale(value));
-                    }}
+                    onUiFontScaleChange={handleUiFontScaleChangeStable}
                      onProjectAssetsCacheEnabledChange={handleProjectAssetsCacheEnabledChangeTracked}
                     onProxyChange={handleProxyChangeTracked}
                    onLanguageChange={handleLanguageChangeTracked}
                    onThemeChange={handleThemeModeChangeTracked}
                   settingsPosition={settingsPosition}
                   onPositionChange={handlePositionChangeTracked}
-                  onClose={() => setShowSettings(false)}
+                  onClose={handleCloseSettingsStable}
                   onSave={handleSaveProject}
                   showToast={showToast}
                   presets={presets}
@@ -8859,12 +9026,19 @@ const [previewScale, setPreviewScale] = useState(1);
                                   const trackPaddingLeft = speaker.style?.trackPaddingLeft ?? 5;
                                   const trackPaddingRight = speaker.style?.trackPaddingRight ?? 5;
                                   const bubbleWidth = Math.max(80, trackWidth - trackPaddingLeft - trackPaddingRight);
+                                  const animationStyle = previewChatLayout?.animationStyle || 'rise';
+                                  const animationDuration = previewChatLayout?.animationDuration ?? 0.2;
+                                  const isBubbleAnimating = animationStyle !== 'none' && animationDuration > 0 && previewRenderTime < item.start + 0.001;
+                                  const resolvedAvatar = speaker.avatar ? (resolvePath(speaker.avatar) || speaker.avatar) : '';
+                                  const hasVideoAvatar = Boolean(resolvedAvatar && PREVIEW_VIDEO_SRC_RE.test(resolvedAvatar));
+                                  const hasVideoInline = PREVIEW_VIDEO_SRC_RE.test(item.text);
+                                  const bubbleTime = (isBubbleAnimating || hasVideoAvatar || hasVideoInline) ? previewRenderTime : item.start;
                                   return (
                                     <div key={item.id} style={{ display: 'flex', justifyContent: speaker.side === 'right' ? 'flex-end' : 'flex-start', paddingLeft: `${trackPaddingLeft}px`, paddingRight: `${trackPaddingRight}px` }}>
                                       <ChatMessageBubble
                                         item={{ key: item.id, start: item.start, end: item.end, text: item.text, speakerId: item.speakerId }}
                                         speaker={speaker}
-                                        currentTime={previewRenderTime}
+                                        currentTime={bubbleTime}
                                         canvasWidth={trackWidth}
                                         layoutScale={1}
                                         chatLayout={previewChatLayout}
@@ -8873,15 +9047,19 @@ const [previewScale, setPreviewScale] = useState(1);
                                         nextSpeakerId={nextSpeakerId}
                                         isLatestVisible={itemIndex === track.items.length - 1}
                                         bubbleMaxWidthOverridePx={bubbleWidth}
-                                        renderInlineImage={({ src, alt, key, style }) => <PreviewInlineMedia key={key || `${item.id}-${src}`} src={resolvePath(src) || src} alt={alt} currentTime={previewRenderTime} isPlaying={isPlaying} style={style} />}
-                                        renderAvatar={({ src, alt, style }) => {
-                                          const bubbleScale = previewChatLayout?.bubbleScale ?? 1.5;
-                                          const combinedScale = Math.max(0.1, 1) * bubbleScale;
-                                          const borderWidth = speaker.style?.avatarBorderWidth != null ? Math.round(parseFloat(String(speaker.style.avatarBorderWidth)) * combinedScale) : Math.max(2, Math.round(4 * combinedScale));
-                                          const borderColor = speaker.style?.avatarBorderColor || '#ffffff';
-                                          return <PreviewAvatar src={resolvePath(src) || src} alt={alt} currentTime={previewRenderTime} isPlaying={isPlaying} style={{ ...style, pointerEvents: 'none', boxSizing: 'border-box', border: `${borderWidth}px solid ${borderColor}`, backgroundColor: borderColor }} />;
-                                        }}
-                                        renderBubble={({ outerStyle, contentStyle, children }) => <div style={{ ...outerStyle, pointerEvents: 'none' }}><div style={{ ...contentStyle, pointerEvents: 'none' }}>{children}</div></div>}
+                                        renderInlineImage={hasVideoInline
+                                          ? ({ src, alt, key, style }) => <PreviewInlineMedia key={key || `${item.id}-${src}`} src={resolvePath(src) || src} alt={alt} currentTime={previewRenderTime} isPlaying={isPlaying} style={style} />
+                                          : renderPreviewStaticInlineImage}
+                                        renderAvatar={hasVideoAvatar
+                                          ? ({ src, alt, style }) => {
+                                              const bubbleScale = previewChatLayout?.bubbleScale ?? 1.5;
+                                              const combinedScale = Math.max(0.1, 1) * bubbleScale;
+                                              const borderWidth = speaker.style?.avatarBorderWidth != null ? Math.round(parseFloat(String(speaker.style.avatarBorderWidth)) * combinedScale) : Math.max(2, Math.round(4 * combinedScale));
+                                              const borderColor = speaker.style?.avatarBorderColor || '#ffffff';
+                                              return <PreviewAvatar src={resolvePath(src) || src} alt={alt} currentTime={previewRenderTime} isPlaying={isPlaying} style={{ ...style, pointerEvents: 'none', boxSizing: 'border-box', border: `${borderWidth}px solid ${borderColor}`, backgroundColor: borderColor }} />;
+                                            }
+                                          : previewStaticAvatarRenderers[item.speakerId]}
+                                        renderBubble={renderPreviewBubble}
                                       />
                                     </div>
                                   );
@@ -8904,6 +9082,14 @@ const [previewScale, setPreviewScale] = useState(1);
                           const prevSpeakerId = flatIndex > 0 ? flatVisibleMessages[flatIndex - 1]?.speakerId : undefined;
                           const nextSpeakerId = flatIndex < flatVisibleMessages.length - 1 ? flatVisibleMessages[flatIndex + 1]?.speakerId : undefined;
 
+                          const animationStyle = previewChatLayout?.animationStyle || 'rise';
+                          const animationDuration = previewChatLayout?.animationDuration ?? 0.2;
+                          const isBubbleAnimating = animationStyle !== 'none' && animationDuration > 0 && previewRenderTime < item.start + 0.001;
+                          const resolvedAvatar = speaker.avatar ? (resolvePath(speaker.avatar) || speaker.avatar) : '';
+                          const hasVideoAvatar = Boolean(resolvedAvatar && PREVIEW_VIDEO_SRC_RE.test(resolvedAvatar));
+                          const hasVideoInline = PREVIEW_VIDEO_SRC_RE.test(item.text);
+                          const bubbleTime = (isBubbleAnimating || hasVideoAvatar || hasVideoInline) ? previewRenderTime : item.start;
+
                           return (
                             <div
                               key={item.id}
@@ -8918,7 +9104,7 @@ const [previewScale, setPreviewScale] = useState(1);
                               <ChatMessageBubble
                                 item={{ key: item.id, start: item.start, end: item.end, text: item.text, speakerId: item.speakerId }}
                                 speaker={speaker}
-                                currentTime={previewRenderTime}
+                                currentTime={bubbleTime}
                                 canvasWidth={canvasWidth}
                                 layoutScale={1}
                                 chatLayout={previewChatLayout}
@@ -8926,42 +9112,42 @@ const [previewScale, setPreviewScale] = useState(1);
                                 prevSpeakerId={prevSpeakerId}
                                 nextSpeakerId={nextSpeakerId}
                                 isLatestVisible={isLatestRow}
-                                renderInlineImage={({ src, alt, key, style }) => (
-                                  <PreviewInlineMedia
-                                    key={key || `${item.id}-${src}`}
-                                    src={resolvePath(src) || src}
-                                    alt={alt}
-                                    currentTime={previewRenderTime}
-                                    isPlaying={isPlaying}
-                                    style={style}
-                                  />
-                                )}
-                                 renderAvatar={({ src, alt, style }) => {
-                                   const bubbleScale = previewChatLayout?.bubbleScale ?? 1.5;
-                                   const combinedScale = Math.max(0.1, 1) * bubbleScale;
-                                   const borderWidth = speaker.style?.avatarBorderWidth != null ? Math.round(parseFloat(String(speaker.style.avatarBorderWidth)) * combinedScale) : Math.max(2, Math.round(4 * combinedScale));
-                                  const borderColor = speaker.style?.avatarBorderColor || '#ffffff';
-                                  return (
-                                    <PreviewAvatar
-                                      src={resolvePath(src) || src}
-                                      alt={alt}
-                                      currentTime={previewRenderTime}
-                                      isPlaying={isPlaying}
-                                      style={{
-                                        ...style,
-                                        pointerEvents: 'none',
-                                        boxSizing: 'border-box',
-                                        border: `${borderWidth}px solid ${borderColor}`,
-                                        backgroundColor: borderColor
-                                      }}
-                                    />
-                                  );
-                                }}
-                                renderBubble={({ outerStyle, contentStyle, children }) => (
-                                  <div style={{ ...outerStyle, pointerEvents: 'none' }}>
-                                    <div style={{ ...contentStyle, pointerEvents: 'none' }}>{children}</div>
-                                  </div>
-                                )}
+                                renderInlineImage={hasVideoInline
+                                  ? ({ src, alt, key, style }) => (
+                                      <PreviewInlineMedia
+                                        key={key || `${item.id}-${src}`}
+                                        src={resolvePath(src) || src}
+                                        alt={alt}
+                                        currentTime={previewRenderTime}
+                                        isPlaying={isPlaying}
+                                        style={style}
+                                      />
+                                    )
+                                  : renderPreviewStaticInlineImage}
+                                renderAvatar={hasVideoAvatar
+                                  ? ({ src, alt, style }) => {
+                                      const bubbleScale = previewChatLayout?.bubbleScale ?? 1.5;
+                                      const combinedScale = Math.max(0.1, 1) * bubbleScale;
+                                      const borderWidth = speaker.style?.avatarBorderWidth != null ? Math.round(parseFloat(String(speaker.style.avatarBorderWidth)) * combinedScale) : Math.max(2, Math.round(4 * combinedScale));
+                                      const borderColor = speaker.style?.avatarBorderColor || '#ffffff';
+                                      return (
+                                        <PreviewAvatar
+                                          src={resolvePath(src) || src}
+                                          alt={alt}
+                                          currentTime={previewRenderTime}
+                                          isPlaying={isPlaying}
+                                          style={{
+                                            ...style,
+                                            pointerEvents: 'none',
+                                            boxSizing: 'border-box',
+                                            border: `${borderWidth}px solid ${borderColor}`,
+                                            backgroundColor: borderColor
+                                          }}
+                                        />
+                                      );
+                                    }
+                                  : previewStaticAvatarRenderers[item.speakerId]}
+                                renderBubble={renderPreviewBubble}
                               />
                             </div>
                           );
@@ -9059,15 +9245,22 @@ const [previewScale, setPreviewScale] = useState(1);
                   <div className="flex flex-col items-stretch gap-3 w-full">
                     {visibleAnnotations.filter((item) => config.speakers[item.speakerId]?.style?.annotationPosition === 'top').map((item) => {
                       const speaker = config.speakers[item.speakerId];
+                      const annotationAnimationStyle = speaker?.style?.animationStyle || previewChatLayout?.animationStyle || 'rise';
+                      const annotationAnimationDuration = previewChatLayout?.animationDuration ?? 0.2;
+                      const isAnnotationAnimating = annotationAnimationStyle !== 'none' && annotationAnimationDuration > 0 && (previewRenderTime < item.start + 0.001 || previewRenderTime > item.end);
+                      const hasVideoInline = PREVIEW_VIDEO_SRC_RE.test(item.text);
+                      const annotationTime = (isAnnotationAnimating || hasVideoInline) ? previewRenderTime : item.start;
                       return (
                         <div key={item.id} className="w-full flex flex-col">
                           <ChatAnnotationBubble
                             item={{ key: item.id, start: item.start, end: item.end, text: item.text, speakerId: item.speakerId }}
                             speaker={speaker}
-                            currentTime={previewRenderTime}
+                            currentTime={annotationTime}
                             layoutScale={1}
-                            chatLayout={{ ...previewChatLayout, bubbleScale: previewChatLayout?.bubbleScale }}
-                            renderInlineImage={({ src, alt, key, style }) => <PreviewInlineMedia key={key || `${item.id}-${src}`} src={resolvePath(src) || src} alt={alt} currentTime={previewRenderTime} isPlaying={isPlaying} style={style} />}
+                            chatLayout={previewChatLayout}
+                            renderInlineImage={hasVideoInline
+                              ? ({ src, alt, key, style }) => <PreviewInlineMedia key={key || `${item.id}-${src}`} src={resolvePath(src) || src} alt={alt} currentTime={previewRenderTime} isPlaying={isPlaying} style={style} />
+                              : renderPreviewStaticInlineImage}
                           />
                         </div>
                       );
@@ -9076,15 +9269,22 @@ const [previewScale, setPreviewScale] = useState(1);
                   <div className="flex flex-col items-stretch gap-3 w-full">
                     {visibleAnnotations.filter((item) => (config.speakers[item.speakerId]?.style?.annotationPosition || 'bottom') === 'bottom').map((item) => {
                       const speaker = config.speakers[item.speakerId];
+                      const annotationAnimationStyle = speaker?.style?.animationStyle || previewChatLayout?.animationStyle || 'rise';
+                      const annotationAnimationDuration = previewChatLayout?.animationDuration ?? 0.2;
+                      const isAnnotationAnimating = annotationAnimationStyle !== 'none' && annotationAnimationDuration > 0 && (previewRenderTime < item.start + 0.001 || previewRenderTime > item.end);
+                      const hasVideoInline = PREVIEW_VIDEO_SRC_RE.test(item.text);
+                      const annotationTime = (isAnnotationAnimating || hasVideoInline) ? previewRenderTime : item.start;
                       return (
                         <div key={item.id} className="w-full flex flex-col">
                           <ChatAnnotationBubble
                             item={{ key: item.id, start: item.start, end: item.end, text: item.text, speakerId: item.speakerId }}
                             speaker={speaker}
-                            currentTime={previewRenderTime}
+                            currentTime={annotationTime}
                             layoutScale={1}
-                            chatLayout={{ ...previewChatLayout, bubbleScale: previewChatLayout?.bubbleScale }}
-                            renderInlineImage={({ src, alt, key, style }) => <PreviewInlineMedia key={key || `${item.id}-${src}`} src={resolvePath(src) || src} alt={alt} currentTime={previewRenderTime} isPlaying={isPlaying} style={style} />}
+                            chatLayout={previewChatLayout}
+                            renderInlineImage={hasVideoInline
+                              ? ({ src, alt, key, style }) => <PreviewInlineMedia key={key || `${item.id}-${src}`} src={resolvePath(src) || src} alt={alt} currentTime={previewRenderTime} isPlaying={isPlaying} style={style} />
+                              : renderPreviewStaticInlineImage}
                           />
                         </div>
                       );
@@ -9241,8 +9441,8 @@ const [previewScale, setPreviewScale] = useState(1);
                   onConfigPreviewChange={applyDebouncedConfigChange}
                 audioVizStatus={audioVizStatus}
                 audioDuration={duration}
-                onHistoryInteractionStart={() => { pointerInteractionRef.current = true; }}
-                onHistoryInteractionEnd={() => { pointerInteractionRef.current = false; if (!isNumberEditing()) flushPendingDebouncedConfigCommit(); }}
+                onHistoryInteractionStart={handleHistoryInteractionStart}
+                onHistoryInteractionEnd={handleHistoryInteractionEnd}
                 isDarkMode={isDarkMode}
                 language={language}
                 themeColor={themeColor}
@@ -9252,22 +9452,16 @@ const [previewScale, setPreviewScale] = useState(1);
                 proxy={proxyState}
                 onThemeColorChange={handleThemeColorChangeTracked}
                 onSecondaryThemeColorChange={handleSecondaryThemeColorChangeTracked}
-                onAutoSaveProjectChange={(enabled: boolean) => {
-                  pushHistorySnapshot();
-                  setAutoSaveProject(enabled);
-                  markProjectDirty();
-                }}
+                onAutoSaveProjectChange={handleAutoSaveProjectChangeStable}
                 uiFontScale={uiFontScale}
-                onUiFontScaleChange={(value: number) => {
-                  previewHistoryChange('uiFontScale', () => setUiFontScale(value));
-                }}
+                onUiFontScaleChange={handleUiFontScaleChangeStable}
                 onProjectAssetsCacheEnabledChange={handleProjectAssetsCacheEnabledChangeTracked}
                 onProxyChange={handleProxyChangeTracked}
                 onLanguageChange={handleLanguageChangeTracked}
                 onThemeChange={handleThemeModeChangeTracked}
                 settingsPosition={settingsPosition}
                 onPositionChange={handlePositionChangeTracked}
-                onClose={() => setShowSettings(false)}
+                onClose={handleCloseSettingsStable}
                 onSave={handleSaveProject}
                 showToast={showToast}
                 presets={presets}
@@ -9282,13 +9476,11 @@ const [previewScale, setPreviewScale] = useState(1);
                 onSelectImage={handleSelectImage}
                 onOpenPresetInStyleManager={openStyleManagerAtPreset}
                 onSeek={handleSeek}
-                currentTime={previewRenderTime}
+                getCurrentTime={getPreviewCurrentTime}
                 activeInsertImageId={activeInsertImageId}
                 focusInsertImageSettingsKey={focusInsertImageSettingsKey}
                 onActiveInsertImageChange={setActiveInsertImageId}
-                onEditInsertImage={(id) => {
-                  openInsertImageEditorAtStart(id);
-                }}
+                onEditInsertImage={handleEditInsertImagePanelStable}
                 onAlignInsertAsset={alignInsertImageSlide}
                 resolveAssetSrc={resolvePath}
                 projectPath={projectPath}
@@ -9317,11 +9509,8 @@ const [previewScale, setPreviewScale] = useState(1);
         isPlaying={isPlaying}
         loop={loop}
         playbackRate={playbackRate}
-        onPlayPause={() => setIsPlaying(!isPlaying)}
-        onReset={() => {
-          handleSeek(0);
-          setIsPlaying(false);
-        }}
+        onPlayPause={handlePlayPausePlayer}
+        onReset={handleResetPlayer}
         onSeek={handleSeek}
         onLoopChange={setLoop}
         onRateChange={setPlaybackRate}
@@ -9341,43 +9530,10 @@ const [previewScale, setPreviewScale] = useState(1);
         editingSub={editingSub}
         rangeSubtitle={editingSub ?? activePlaybackSubtitle}
         nearbySubtitles={nearbySubtitles}
-        backgroundSlides={backgroundSlides.map((slide: BackgroundSlideItem, index: number) => ({
-          id: slide.id,
-          start: slide.start,
-          end: slide.end,
-          name: (slide.name || '').trim() || translate(
-            DEFAULT_I18N_LANGUAGE,
-            slide.type === 'text' ? 'defaults.textAssetName' : slide.type === 'audio-viz' ? 'defaults.audioVizAssetName' : 'defaults.imageAssetName',
-            { index: index + 1 },
-          ),
-          type: slide.type || 'image',
-          image: slide.image ? resolvePath(slide.image) : undefined,
-          text: slide.text,
-          layer: slide.layer || 'background',
-          backgroundOrder: slide.backgroundOrder ?? index,
-          overlayOrder: slide.overlayOrder ?? index,
-        }))}
-        onBackgroundSlidesChange={(slides) => {
-          applyTrackedConfigUpdater((prev: any) => ({
-            ...prev,
-            background: {
-              ...(prev?.background || DEFAULT_PROJECT_CONFIG.background),
-              slides: (prev?.background?.slides || []).map((slide: BackgroundSlideItem) => {
-                const next = slides.find((item) => item.id === slide.id);
-                return next ? { ...slide, start: next.start, end: next.end } : slide;
-              })
-            }
-          }));
-        }}
-        onEditingSubChange={(start, end) => {
-          if (editingSub) {
-            setEditingSub({ ...editingSub, start, end });
-            handleUpdateSubtitle(editingSub.id, { start, end, duration: Number((end - start).toFixed(2)) });
-          }
-        }}
-        onEditInsertImage={(id) => {
-          openInsertImageEditorAtStart(id, { ensureSettingsVisible: true, ensureProjectTab: true });
-        }}
+        backgroundSlides={playerBackgroundSlides}
+        onBackgroundSlidesChange={handleBackgroundSlidesChangePlayer}
+        onEditingSubChange={handleEditingSubChangePlayer}
+        onEditInsertImage={handleEditInsertImagePlayerStable}
         compactMobile={isMobileWebLayout}
       />
 
@@ -9411,8 +9567,8 @@ const [previewScale, setPreviewScale] = useState(1);
                 onConfigPreviewChange={applyDebouncedConfigChange}
                 audioVizStatus={audioVizStatus}
                 audioDuration={duration}
-                onHistoryInteractionStart={() => { pointerInteractionRef.current = true; }}
-                onHistoryInteractionEnd={() => { pointerInteractionRef.current = false; if (!isNumberEditing()) flushPendingDebouncedConfigCommit(); }}
+                onHistoryInteractionStart={handleHistoryInteractionStart}
+                onHistoryInteractionEnd={handleHistoryInteractionEnd}
             isDarkMode={isDarkMode}
             language={language}
             themeColor={themeColor}
@@ -9422,25 +9578,17 @@ const [previewScale, setPreviewScale] = useState(1);
             proxy={proxyState}
             onThemeColorChange={handleThemeColorChangeTracked}
             onSecondaryThemeColorChange={handleSecondaryThemeColorChangeTracked}
-            onAutoSaveProjectChange={(enabled: boolean) => {
-              pushHistorySnapshot();
-              setAutoSaveProject(enabled);
-              markProjectDirty();
-            }}
+            onAutoSaveProjectChange={handleAutoSaveProjectChangeStable}
             uiFontScale={uiFontScale}
-            onUiFontScaleChange={(value: number) => {
-              previewHistoryChange('uiFontScale', () => setUiFontScale(value));
-            }}
+            onUiFontScaleChange={handleUiFontScaleChangeStable}
             onProjectAssetsCacheEnabledChange={handleProjectAssetsCacheEnabledChangeTracked}
             onProxyChange={handleProxyChangeTracked}
             onLanguageChange={handleLanguageChangeTracked}
             onThemeChange={handleThemeModeChangeTracked}
             settingsPosition={settingsPosition}
             onPositionChange={handlePositionChangeTracked}
-            onClose={() => {
-              setIsMobileBottomPanelCollapsed((prev) => !prev);
-            }}
-            onSave={window.electron ? handleSaveProject : handleSaveConfig}
+            onClose={handleToggleMobileBottomPanelStable}
+            onSave={window.electron ? handleSaveProject : handleSaveConfigStable}
             showToast={showToast}
             presets={presets}
             onPresetsChange={handlePresetsChangeTracked}
@@ -9457,7 +9605,7 @@ const [previewScale, setPreviewScale] = useState(1);
             compactHeader
             hideHeader
             panelCollapsed={isMobileBottomPanelCollapsed}
-            onTogglePanelCollapsed={() => setIsMobileBottomPanelCollapsed((prev) => !prev)}
+            onTogglePanelCollapsed={handleToggleMobileBottomPanelStable}
             resolveAssetSrc={resolvePath}
             projectPath={projectPath}
             onCopyRemoteAssetsToProject={handleCopyRemoteAssetsToProject}
@@ -9473,19 +9621,20 @@ const [previewScale, setPreviewScale] = useState(1);
                 <div className="flex-1 min-h-0">
                   <SubtitlePanel
                     subtitles={subtitles}
-                    currentTime={currentTime}
+                    activeSubtitleId={activeSubtitleId}
+                    activePlayingSubtitleIds={activePlayingSubtitleIds}
                     isDarkMode={isDarkMode}
                     language={language}
                     themeColor={themeColor}
                     secondaryThemeColor={secondaryThemeColor}
                     speakers={config.speakers}
                     onSeek={handleSeek}
-                    onUpdateSubtitle={handleUpdateSubtitle}
-                    onDuplicateSubtitle={handleDuplicateSubtitle}
-                    onDeleteSubtitle={handleDeleteSubtitle}
-                    onBulkDeleteSubtitles={handleBulkDeleteSubtitles}
-                    onBulkUpdateSpeaker={handleBulkUpdateSubtitleSpeaker}
-                    onBulkUpdateVisibility={handleBulkUpdateSubtitleVisibility}
+                    onUpdateSubtitle={handleUpdateSubtitleStable}
+                    onDuplicateSubtitle={handleDuplicateSubtitleStable}
+                    onDeleteSubtitle={handleDeleteSubtitleStable}
+                    onBulkDeleteSubtitles={handleBulkDeleteSubtitlesStable}
+                    onBulkUpdateSpeaker={handleBulkUpdateSubtitleSpeakerStable}
+                    onBulkUpdateVisibility={handleBulkUpdateSubtitleVisibilityStable}
                     onCreateBubbleSnapshot={handleOpenBubbleSnapshot}
                     editingSub={editingSub}
                     setEditingSub={setEditingSub}
