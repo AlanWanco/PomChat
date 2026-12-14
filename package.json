@@ -1,7 +1,7 @@
 {
   "name": "pomchat",
   "private": true,
-  "version": "0.6.3",
+  "version": "0.7.0",
   "type": "module",
   "scripts": {
     "dev": "node scripts/prepare-biliup-pty.mjs && vite",
@@ -78,6 +78,7 @@
       "dist/**",
       "dist-electron/**",
       "electron/remotion-worker.cjs",
+      "electron/static-frames.cjs",
       "src/fontPresets.ts",
       "src/remotion/**",
       "src/components/chat/**",

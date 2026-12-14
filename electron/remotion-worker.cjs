@@ -5,6 +5,7 @@ const os = require('node:os');
 const crypto = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 const { fileURLToPath } = require('node:url');
+const { planFrames, renderSparse } = require('./static-frames.cjs');
 
 let cachedBundle = null;
 let cachedPatchedBinariesDir = null;
@@ -907,7 +908,7 @@ const getBundle = async (bundleFn) => {
 const runRender = async (config) => {
   const startedAt = Date.now();
   const { bundle } = requirePackagedModule('@remotion/bundler', 'dist/index.js');
-  const { renderMedia, selectComposition, makeCancelSignal, openBrowser } = requirePackagedModule('@remotion/renderer', 'dist/index.js');
+  const { renderMedia, renderFrames, selectComposition, makeCancelSignal, openBrowser } = requirePackagedModule('@remotion/renderer', 'dist/index.js');
   const { cancelSignal, cancel } = makeCancelSignal();
   activeCancel = cancel;
   if (cancelRequested) {
@@ -1212,21 +1213,40 @@ const runRender = async (config) => {
 
         currentStage = 'render';
         const renderStartedAt = Date.now();
-        await renderMedia({
-          serveUrl,
-          composition,
-          puppeteerInstance: browser,
+        const frameOptions = {
+          serveUrl, composition, puppeteerInstance: browser, inputProps, cancelSignal,
+          logLevel: 'warn', onLog: collectRemotionLog,
+          concurrency: getRenderConcurrency(config.renderConcurrency),
+          imageFormat: renderImageFormat, jpegQuality: renderJpegQuality,
+          binariesDirectory, browserExecutable,
+          chromiumOptions: { disableWebSecurity: true, gl: strategy.gl },
+        };
+        const frames = !isAlphaExport && !inputProps.audioPath && typeof renderFrames === 'function'
+          ? planFrames(config, composition, resolveLocalMediaPath) : null;
+        if (frames) {
+          const encoder = attempt.expectedEncoder;
+          const total = composition.durationInFrames;
+          attempt.frameReuse = { rendered: frames.length, reused: total - frames.length, total };
+          const timings = await renderSparse({
+            renderFrames, options: frameOptions, frames, binary: resolveFfmpegBinary(binariesDirectory),
+            encoder, quality: qualityOptions, output: config.outputPath,
+            onProgress: (written, captured) => {
+              const ratio = (written / total + captured / frames.length) / 2;
+              sendProgress(ENCODING_PROGRESS_START + ratio * (ENCODING_PROGRESS_END - ENCODING_PROGRESS_START), 'Encoding video (FFmpeg)');
+            },
+          });
+          Object.assign(attempt.frameReuse, timings);
+          attempt.ffmpegVideoEncoders.push(encoder);
+          attempt.actualEncoder = encoder;
+          attempt.hardwareAccelerated = isHardwareVideoEncoder(encoder);
+          attempt.encoderSource = 'ffmpegArgs';
+        } else await renderMedia({
+          ...frameOptions,
           codec: renderCodec,
           proResProfile: isMovAlpha ? '4444' : undefined,
           audioCodec: renderAudioCodec,
           outputLocation: config.outputPath,
-          inputProps,
-          cancelSignal,
           overwrite: true,
-          // Warnings and errors remain useful for diagnostics, while verbose frame
-          // progress would otherwise make long-export logs grow by tens of MB.
-          logLevel: 'warn',
-          onLog: collectRemotionLog,
           ffmpegOverride: ({ type, args }) => {
             if (Array.isArray(args)) {
               let videoEncoder = '';
@@ -1260,17 +1280,8 @@ const runRender = async (config) => {
             }
             return args;
           },
-          concurrency: getRenderConcurrency(config.renderConcurrency),
-          imageFormat: renderImageFormat,
-          jpegQuality: renderJpegQuality,
           ...qualityOptions,
           pixelFormat: renderPixelFormat,
-          binariesDirectory,
-          browserExecutable,
-          chromiumOptions: {
-            disableWebSecurity: true,
-            gl: strategy.gl,
-          },
           hardwareAcceleration: isAlphaExport ? 'disable' : strategy.hardwareAcceleration,
           onProgress: ({ progress, stitchStage, renderedFrames, encodedFrames }) => {
             const normalized = Math.max(0, Math.min(1, progress || 0));
