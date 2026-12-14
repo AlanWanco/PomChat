@@ -8,7 +8,8 @@ import { createPortal, flushSync } from 'react-dom';
 import { StickyNote, Subtitles, Image as ImageIcon, Users, Moon, Sun, Trash2, Plus, X, Check, ArrowLeftRight, LayoutTemplate, Type, FolderOpen, Clock3, Pencil, Copy, Eye, EyeOff, SkipForward, AudioLines, ChevronRight, Palette, Upload, Wrench } from 'lucide-react';
 import { ColorPicker } from './ui/ColorPicker';
 import { translate, type Language } from '../i18n';
-import { createThemeTokens } from '../theme';
+import { createThemeTokens, type ThemeTokens } from '../theme';
+import { runThemeModeTransition } from '../utils/themeTransition';
 import { Tooltip } from './ui/Tooltip';
 import { FONT_FILE_EXTENSIONS, createFontPresetFamilyName, formatFontFamilyValue, isSupportedFontFile, replaceFontPresetFamilyReferences, type FontPresetMap } from '../fontPresets';
 
@@ -27,6 +28,87 @@ import {
 import { AUDIO_VIZ_BAR_LIMITS, AUDIO_VIZ_GAIN_LIMITS, AUDIO_VIZ_SMOOTHING_LIMITS } from '../remotion/audioVizGrid';
 
 const EMPTY_BACKGROUND_SLIDES: BackgroundSlideItem[] = [];
+
+const SettingsSectionNav = memo(function SettingsSectionNav({
+  sections,
+  activeSection,
+  isDarkMode,
+  secondaryThemeColor,
+  uiTheme,
+  title,
+  onSelect,
+}: {
+  sections: Array<{ id: string; label: string }>;
+  activeSection: string;
+  isDarkMode: boolean;
+  secondaryThemeColor: string;
+  uiTheme: ThemeTokens;
+  title: string;
+  onSelect: (id: string) => void;
+}) {
+  const [hoveredSection, setHoveredSection] = useState('');
+  return (
+    <div className="pointer-events-none absolute top-[64px] -left-[2px] z-30">
+      <div className="group pointer-events-auto flex items-start">
+        <div
+          className="flex min-h-8 w-5 shrink-0 flex-col items-center justify-center gap-1 transition-transform duration-[700ms] ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.2]"
+          style={{ transformOrigin: 'top center' }}
+          title={title}
+        >
+          {sections.map((section) => (
+            <span
+              key={section.id}
+              className="h-1 w-1 rounded-full transition-transform duration-[300ms] ease-[cubic-bezier(0.16,1,0.3,1)]"
+              style={{
+                backgroundColor: activeSection === section.id
+                  ? secondaryThemeColor
+                  : (isDarkMode ? 'rgba(148, 163, 184, 0.42)' : 'rgba(100, 116, 139, 0.38)'),
+                boxShadow: `0 0 0 1px ${isDarkMode ? '#111827' : '#ffffff'}`,
+                transform: activeSection === section.id || hoveredSection === section.id ? 'scale(1.35)' : 'scale(1)',
+              }}
+            />
+          ))}
+        </div>
+        <div
+          className="ml-[3px] max-w-0 overflow-hidden rounded-lg border opacity-0 shadow-sm translate-x-[-4px] transition-[max-width,opacity,transform] duration-[420ms] ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:max-w-[220px] group-hover:translate-x-0 group-hover:opacity-100 group-focus-within:max-w-[220px] group-focus-within:translate-x-0 group-focus-within:opacity-100"
+          style={{
+            backgroundColor: `${uiTheme.panelBgElevated}f6`,
+            borderColor: uiTheme.border,
+            boxShadow: `0 8px 24px ${uiTheme.shadow}, 0 0 0 1px ${secondaryThemeColor}14, 0 0 42px ${secondaryThemeColor}2e`,
+            transformOrigin: 'left top',
+          }}
+        >
+          <div className="flex min-w-[160px] flex-col p-1.5">
+            {sections.map((section) => {
+              const isActive = activeSection === section.id;
+              return (
+                <button
+                  key={section.id}
+                  type="button"
+                  onClick={() => onSelect(section.id)}
+                  className="rounded-md px-3 py-2 text-left text-xs transition-colors"
+                  style={isActive ? { backgroundColor: `${secondaryThemeColor}18`, color: secondaryThemeColor } : { color: uiTheme.text }}
+                  onMouseEnter={(event) => {
+                    setHoveredSection(section.id);
+                    if (isActive) return;
+                    event.currentTarget.style.backgroundColor = isDarkMode ? 'rgba(148, 163, 184, 0.10)' : 'rgba(100, 116, 139, 0.08)';
+                  }}
+                  onMouseLeave={(event) => {
+                    setHoveredSection('');
+                    if (isActive) return;
+                    event.currentTarget.style.backgroundColor = 'transparent';
+                  }}
+                >
+                  {section.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+});
 
 type AudioVizStatus = 'idle' | 'analyzing' | 'ready' | 'unavailable';
 
@@ -80,6 +162,7 @@ interface SettingsPanelProps {
   proxy: string;
   onThemeColorChange: (color: string) => void;
   onSecondaryThemeColorChange: (color: string) => void;
+  onSwapThemeColors?: () => void;
   onAutoSaveProjectChange: (enabled: boolean) => void;
   onUiFontScaleChange: (scale: number) => void;
   onProjectAssetsCacheEnabledChange: (enabled: boolean) => void;
@@ -131,7 +214,7 @@ interface SettingsPanelProps {
 
 export const SettingsPanel = memo(function SettingsPanel({ 
   config, onConfigChange, onConfigPreviewChange, onHistoryInteractionStart, onHistoryInteractionEnd, onConfigAndPresetsChange,
-  isDarkMode, language, themeColor, secondaryThemeColor, autoSaveProject, uiFontScale, proxy, onThemeColorChange, onSecondaryThemeColorChange, onAutoSaveProjectChange, onUiFontScaleChange, onProxyChange, onLanguageChange, onThemeChange, 
+  isDarkMode, language, themeColor, secondaryThemeColor, autoSaveProject, uiFontScale, proxy, onThemeColorChange, onSecondaryThemeColorChange, onSwapThemeColors, onAutoSaveProjectChange, onUiFontScaleChange, onProxyChange, onLanguageChange, onThemeChange, 
   onProjectAssetsCacheEnabledChange,
   showToast, presets, onPresetsChange, activeTab, setActiveTab,
   annotationPresets, onAnnotationPresetsChange,
@@ -285,7 +368,6 @@ export const SettingsPanel = memo(function SettingsPanel({
     } catch { /* Storage may be disabled in the web preview. */ }
   };
   const [measuredSettingsSection, setMeasuredSettingsSection] = useState<string>('');
-  const [hoveredSettingsSection, setHoveredSettingsSection] = useState<string>('');
   const [lastResourceActionReport, setLastResourceActionReport] = useState(projectResourceActionReport);
   const [localResourceActionReport, setLocalResourceActionReport] = useState(projectResourceActionReport);
   const backgroundSectionHeaderRef = useRef<HTMLDivElement | null>(null);
@@ -446,12 +528,30 @@ export const SettingsPanel = memo(function SettingsPanel({
       setMeasuredSettingsSection((prev) => (prev === nextActive ? prev : nextActive));
     };
 
+    let rafId = 0;
+    let pendingTrailing = false;
+    const scheduleUpdate = () => {
+      if (rafId) {
+        pendingTrailing = true;
+        return;
+      }
+      updateActiveSection();
+      rafId = window.requestAnimationFrame(() => {
+        rafId = 0;
+        if (pendingTrailing) {
+          pendingTrailing = false;
+          updateActiveSection();
+        }
+      });
+    };
+
     updateActiveSection();
     const container = scrollContainerRef.current;
-    container?.addEventListener('scroll', updateActiveSection, { passive: true });
+    container?.addEventListener('scroll', scheduleUpdate, { passive: true });
     window.addEventListener('resize', updateActiveSection);
     return () => {
-      container?.removeEventListener('scroll', updateActiveSection);
+      if (rafId) window.cancelAnimationFrame(rafId);
+      container?.removeEventListener('scroll', scheduleUpdate);
       window.removeEventListener('resize', updateActiveSection);
     };
   }, [currentSpeakerTab, visibleSettingsSectionIds]);
@@ -1261,17 +1361,10 @@ export const SettingsPanel = memo(function SettingsPanel({
 
   const changeTheme = (event: React.MouseEvent<HTMLButtonElement>, dark: boolean) => {
     if (dark === isDarkMode) return;
-    if (!document.startViewTransition || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      onThemeChange(dark);
-      return;
-    }
     const bounds = event.currentTarget.getBoundingClientRect();
     const x = event.detail ? event.clientX : bounds.left + bounds.width / 2;
     const y = event.detail ? event.clientY : bounds.top + bounds.height / 2;
-    const radius = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
-    document.documentElement.style.setProperty('--theme-origin', x + 'px ' + y + 'px');
-    document.documentElement.style.setProperty('--theme-radius', radius + 'px');
-    document.startViewTransition(() => flushSync(() => onThemeChange(dark)));
+    runThemeModeTransition({ x, y }, () => onThemeChange(dark));
   };
 
   const tabs = [['subtitle', Subtitles], ['project', LayoutTemplate], ['speakers', Users], ['annotation', StickyNote], ['assets', ImageIcon]] as const;
@@ -1326,54 +1419,15 @@ export const SettingsPanel = memo(function SettingsPanel({
       )}
 
       {!panelCollapsed && visibleSettingsSections.length > 0 && (
-        <div className="pointer-events-none absolute top-[64px] -left-[2px] z-30">
-          <div className="group pointer-events-auto flex items-start">
-            <div
-              className="flex min-h-8 w-5 shrink-0 flex-col items-center justify-center gap-1 transition-transform duration-[700ms] ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-[1.2]"
-              style={{ transformOrigin: 'top center' }}
-              title={t('settings.sectionNavigation')}
-            >
-              {visibleSettingsSections.map((section) => (
-                <span
-                  key={section.id}
-                  className="h-1 w-1 rounded-full transition-transform duration-[300ms] ease-[cubic-bezier(0.16,1,0.3,1)]"
-                  style={{ backgroundColor: activeSettingsSection === section.id ? secondaryThemeColor : (isDarkMode ? 'rgba(148, 163, 184, 0.42)' : 'rgba(100, 116, 139, 0.38)'), boxShadow: `0 0 0 1px ${isDarkMode ? '#111827' : '#ffffff'}`, transform: activeSettingsSection === section.id || hoveredSettingsSection === section.id ? 'scale(1.35)' : 'scale(1)' }}
-                />
-              ))}
-            </div>
-            <div
-              className="ml-[3px] max-w-0 overflow-hidden rounded-lg border opacity-0 shadow-sm translate-x-[-4px] transition-[max-width,opacity,transform] duration-[420ms] ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:max-w-[220px] group-hover:translate-x-0 group-hover:opacity-100 group-focus-within:max-w-[220px] group-focus-within:translate-x-0 group-focus-within:opacity-100"
-              style={{ backgroundColor: `${uiTheme.panelBgElevated}f6`, borderColor: uiTheme.border, boxShadow: `0 8px 24px ${uiTheme.shadow}, 0 0 0 1px ${secondaryThemeColor}14, 0 0 42px ${secondaryThemeColor}2e`, transformOrigin: 'left top' }}
-            >
-              <div className="flex min-w-[160px] flex-col p-1.5">
-                {visibleSettingsSections.map((section) => {
-                  const isActive = activeSettingsSection === section.id;
-                  return (
-                    <button
-                      key={section.id}
-                      type="button"
-                      onClick={() => scrollToSettingsSection(section.id)}
-                      className="rounded-md px-3 py-2 text-left text-xs transition-colors"
-                      style={isActive ? { backgroundColor: `${secondaryThemeColor}18`, color: secondaryThemeColor } : { color: uiTheme.text }}
-                      onMouseEnter={(event) => {
-                        setHoveredSettingsSection(section.id);
-                        if (isActive) return;
-                        event.currentTarget.style.backgroundColor = isDarkMode ? 'rgba(148, 163, 184, 0.10)' : 'rgba(100, 116, 139, 0.08)';
-                      }}
-                      onMouseLeave={(event) => {
-                        setHoveredSettingsSection('');
-                        if (isActive) return;
-                        event.currentTarget.style.backgroundColor = 'transparent';
-                      }}
-                    >
-                      {section.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-        </div>
+        <SettingsSectionNav
+          sections={visibleSettingsSections}
+          activeSection={activeSettingsSection}
+          isDarkMode={isDarkMode}
+          secondaryThemeColor={secondaryThemeColor}
+          uiTheme={uiTheme}
+          title={t('settings.sectionNavigation')}
+          onSelect={scrollToSettingsSection}
+        />
       )}
 
       {activeTab === 'global' && (
@@ -1396,13 +1450,13 @@ export const SettingsPanel = memo(function SettingsPanel({
         <div ref={backgroundSectionHeaderRef} className="settings-fields mx-4 mt-3 flex max-h-[45%] shrink-0 flex-col gap-2 overflow-y-auto rounded-xl border p-3 custom-scrollbar" style={{ backgroundColor: uiTheme.cardBg, borderColor: uiTheme.border }}>
           <h4 className="setting-heading" style={{ color: uiTheme.text }}>{t('project.insertImages')}</h4>
           <div className="grid shrink-0 grid-cols-3 gap-2">
-             <button type="button" onClick={() => addBackgroundSlide('image')} data-testid="add-image-asset" title={t('project.addImageAsset')} className="flex min-w-0 items-center justify-center gap-1.5 overflow-hidden whitespace-nowrap px-2 py-2 rounded-lg border text-xs font-medium transition-all duration-300" style={{ borderColor: uiTheme.border, backgroundColor: uiTheme.panelBgSubtle, color: secondaryThemeColor, boxShadow: `0 0 12px ${themeColor}44` }} onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = `${secondaryThemeColor}14`; e.currentTarget.style.boxShadow = `0 0 20px ${themeColor}66, 0 0 40px ${themeColor}22`; }} onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = uiTheme.panelBgSubtle; e.currentTarget.style.boxShadow = `0 0 12px ${themeColor}44`; }}>
+             <button type="button" onClick={() => addBackgroundSlide('image')} data-testid="add-image-asset" title={t('project.addImageAsset')} className="flex min-w-0 items-center justify-center gap-1.5 overflow-hidden whitespace-nowrap px-2 py-2 rounded-lg border text-xs font-medium transition-[background-color,border-color,color,box-shadow,opacity] duration-300" style={{ borderColor: uiTheme.border, backgroundColor: uiTheme.panelBgSubtle, color: secondaryThemeColor, boxShadow: `0 0 12px ${themeColor}44` }} onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = `${secondaryThemeColor}14`; e.currentTarget.style.boxShadow = `0 0 20px ${themeColor}66, 0 0 40px ${themeColor}22`; }} onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = uiTheme.panelBgSubtle; e.currentTarget.style.boxShadow = `0 0 12px ${themeColor}44`; }}>
               <ImageIcon size={16} className="shrink-0" /> <span className="truncate">{t('project.addImageAsset')}</span>
             </button>
-            <button type="button" onClick={() => addBackgroundSlide('text')} data-testid="add-text-asset" title={t('project.addTextAsset')} className="flex min-w-0 items-center justify-center gap-1.5 overflow-hidden whitespace-nowrap px-2 py-2 rounded-lg border text-xs font-medium transition-all duration-300" style={{ borderColor: uiTheme.border, backgroundColor: uiTheme.panelBgSubtle, color: themeColor, boxShadow: `0 0 12px ${secondaryThemeColor}44` }} onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = `${themeColor}14`; e.currentTarget.style.boxShadow = `0 0 20px ${secondaryThemeColor}66, 0 0 40px ${secondaryThemeColor}22`; }} onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = uiTheme.panelBgSubtle; e.currentTarget.style.boxShadow = `0 0 12px ${secondaryThemeColor}44`; }}>
+            <button type="button" onClick={() => addBackgroundSlide('text')} data-testid="add-text-asset" title={t('project.addTextAsset')} className="flex min-w-0 items-center justify-center gap-1.5 overflow-hidden whitespace-nowrap px-2 py-2 rounded-lg border text-xs font-medium transition-[background-color,border-color,color,box-shadow,opacity] duration-300" style={{ borderColor: uiTheme.border, backgroundColor: uiTheme.panelBgSubtle, color: themeColor, boxShadow: `0 0 12px ${secondaryThemeColor}44` }} onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = `${themeColor}14`; e.currentTarget.style.boxShadow = `0 0 20px ${secondaryThemeColor}66, 0 0 40px ${secondaryThemeColor}22`; }} onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = uiTheme.panelBgSubtle; e.currentTarget.style.boxShadow = `0 0 12px ${secondaryThemeColor}44`; }}>
               <Type size={16} className="shrink-0" /> <span className="truncate">{t('project.addTextAsset')}</span>
             </button>
-            <button type="button" onClick={() => addBackgroundSlide('audio-viz')} data-testid="add-audio-viz" title={t('project.addAudioVizAsset')} className="flex min-w-0 items-center justify-center gap-1.5 overflow-hidden whitespace-nowrap px-2 py-2 rounded-lg border text-xs font-medium transition-all duration-300" style={{ borderColor: uiTheme.border, backgroundColor: uiTheme.panelBgSubtle, color: secondaryThemeColor, boxShadow: `0 0 12px ${themeColor}44` }} onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = `${secondaryThemeColor}14`; e.currentTarget.style.boxShadow = `0 0 20px ${themeColor}66, 0 0 40px ${themeColor}22`; }} onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = uiTheme.panelBgSubtle; e.currentTarget.style.boxShadow = `0 0 12px ${themeColor}44`; }}>
+            <button type="button" onClick={() => addBackgroundSlide('audio-viz')} data-testid="add-audio-viz" title={t('project.addAudioVizAsset')} className="flex min-w-0 items-center justify-center gap-1.5 overflow-hidden whitespace-nowrap px-2 py-2 rounded-lg border text-xs font-medium transition-[background-color,border-color,color,box-shadow,opacity] duration-300" style={{ borderColor: uiTheme.border, backgroundColor: uiTheme.panelBgSubtle, color: secondaryThemeColor, boxShadow: `0 0 12px ${themeColor}44` }} onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = `${secondaryThemeColor}14`; e.currentTarget.style.boxShadow = `0 0 20px ${themeColor}66, 0 0 40px ${themeColor}22`; }} onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = uiTheme.panelBgSubtle; e.currentTarget.style.boxShadow = `0 0 12px ${themeColor}44`; }}>
               <AudioLines size={16} className="shrink-0" /> <span className="truncate">{t('project.addAudioVizAsset')}</span>
             </button>
           </div>
@@ -1730,6 +1784,10 @@ export const SettingsPanel = memo(function SettingsPanel({
                 <button
                   type="button"
                   onClick={() => {
+                    if (onSwapThemeColors) {
+                      onSwapThemeColors();
+                      return;
+                    }
                     const nextPrimary = secondaryThemeColor;
                     const nextSecondary = themeColor;
                     onThemeColorChange(nextPrimary);
@@ -1821,7 +1879,7 @@ export const SettingsPanel = memo(function SettingsPanel({
                     event.stopPropagation();
                     runResourceAction(onCopyRemoteAssetsToProject, t('global.resourceActionChecking'));
                   }}
-                  className="w-full rounded-md border px-3 py-2 text-sm transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="w-full rounded-md border px-3 py-2 text-sm transition-[background-color,border-color,color,box-shadow,opacity] disabled:opacity-50 disabled:cursor-not-allowed"
                   style={{
                     borderColor: `${secondaryThemeColor}44`,
                     backgroundColor: `${secondaryThemeColor}14`,
@@ -1843,7 +1901,7 @@ export const SettingsPanel = memo(function SettingsPanel({
                     event.stopPropagation();
                     runResourceAction(onCopyLocalAssetsToProject, t('global.resourceActionChecking'));
                   }}
-                  className="w-full rounded-md border px-3 py-2 text-sm transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="w-full rounded-md border px-3 py-2 text-sm transition-[background-color,border-color,color,box-shadow,opacity] disabled:opacity-50 disabled:cursor-not-allowed"
                   style={{
                     borderColor: `${secondaryThemeColor}44`,
                     backgroundColor: `${secondaryThemeColor}14`,
@@ -1865,7 +1923,7 @@ export const SettingsPanel = memo(function SettingsPanel({
                     event.stopPropagation();
                     runResourceAction(onRefreshRemoteAssetCache, t('global.resourceActionChecking'));
                   }}
-                  className="w-full rounded-md border px-3 py-2 text-sm transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="w-full rounded-md border px-3 py-2 text-sm transition-[background-color,border-color,color,box-shadow,opacity] disabled:opacity-50 disabled:cursor-not-allowed"
                   style={{
                     borderColor: `${secondaryThemeColor}44`,
                     backgroundColor: `${secondaryThemeColor}14`,
@@ -3187,7 +3245,7 @@ export const SettingsPanel = memo(function SettingsPanel({
                           type="button"
                           onClick={() => onOpenPresetInStyleManager?.(speaker.preset)}
                           disabled={!speaker.preset}
-                          className="w-full inline-flex items-center justify-center gap-1.5 text-xs px-2 py-1.5 rounded border transition-all duration-300"
+                          className="w-full inline-flex items-center justify-center gap-1.5 text-xs px-2 py-1.5 rounded border transition-[background-color,border-color,color,box-shadow,opacity] duration-300"
                           style={{ borderColor: `${secondaryThemeColor}55`, color: speaker.preset ? secondaryThemeColor : uiTheme.textMuted, backgroundColor: `${secondaryThemeColor}12`, opacity: speaker.preset ? 1 : 0.45, cursor: speaker.preset ? 'pointer' : 'default' }}
                           title={t('speakers.jumpToPreset')}
                         >

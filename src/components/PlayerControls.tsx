@@ -1,7 +1,7 @@
 import { parseTimeInput as parseFlexibleTime, correctTimeEndpoint } from '../utils/timeInput';
 import { clampWaveformZoom } from '../utils/waveformZoom';
 import { Play, Pause, SquareSquare, RotateCcw, Volume1, Repeat, Settings2, Clock3, SkipBack, SkipForward, ArrowRight, ArrowLeft, ArrowDown, ChevronDown } from 'lucide-react';
-import { memo, useState, useRef, useEffect, useCallback } from 'react';
+import { memo, useState, useRef, useEffect, useLayoutEffect, useMemo, useCallback } from 'react';
 import WaveSurfer from 'wavesurfer.js';
 import RegionsPlugin from 'wavesurfer.js/dist/plugins/regions.esm.js';
 import { ZoomIn, ZoomOut } from 'lucide-react';
@@ -74,6 +74,120 @@ type DragPreviewRangeState = {
   baseEnd: number;
 };
 
+const applyWaveformShadowStyles = (container: HTMLDivElement | null, accent: string, createMissing: boolean) => {
+  const host = container?.firstElementChild;
+  if (!host?.shadowRoot) return;
+  let scrollbarStyle = host.shadowRoot.querySelector('#ws-custom-scrollbar') as HTMLStyleElement | null;
+  if (!scrollbarStyle) {
+    if (!createMissing) return;
+    scrollbarStyle = document.createElement('style');
+    scrollbarStyle.id = 'ws-custom-scrollbar';
+    host.shadowRoot.appendChild(scrollbarStyle);
+  }
+  scrollbarStyle.textContent = `
+    ::-webkit-scrollbar { height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: ${rgba(accent, 0.45)}; border-radius: 10px; }
+    ::-webkit-scrollbar-thumb:hover { background: ${rgba(accent, 0.65)}; }
+  `;
+
+  let regionStyle = host.shadowRoot.querySelector('#ws-region-style') as HTMLStyleElement | null;
+  if (!regionStyle) {
+    if (!createMissing) return;
+    regionStyle = document.createElement('style');
+    regionStyle.id = 'ws-region-style';
+    host.shadowRoot.appendChild(regionStyle);
+  }
+  regionStyle.textContent = `
+    .region[data-pomchat-nearby="1"] {
+      border: 1px solid transparent !important;
+      background:
+       linear-gradient(
+         to right,
+         ${rgba(accent, 0.62)} 0,
+         ${rgba(accent, 0.62)} 1px,
+         transparent 1px,
+         transparent calc(100% - 1px),
+         ${rgba(accent, 0.62)} calc(100% - 1px),
+         ${rgba(accent, 0.62)} 100%
+       ),
+       ${rgba(accent, 0.16)} !important;
+      box-shadow: none !important;
+     }
+     .region {
+      border: 1px solid transparent !important;
+      background:
+        linear-gradient(
+         to right,
+         ${rgba(accent, 0.95)} 0,
+         ${rgba(accent, 0.95)} 2px,
+         transparent 2px,
+         transparent calc(100% - 2px),
+         ${rgba(accent, 0.95)} calc(100% - 2px),
+         ${rgba(accent, 0.95)} 100%
+       ),
+       linear-gradient(90deg, ${accent}55, ${accent}2f) !important;
+      box-shadow: none !important;
+     }
+     .region::before,
+     .region::after {
+       content: '';
+       position: absolute;
+       top: 50%;
+      transform: translateY(-50%);
+     width: 7px;
+     height: 20px;
+      border-radius: 999px;
+     background: ${accent};
+     border: 1px solid rgba(255,255,255,0.9);
+     box-shadow: 0 2px 8px rgba(0,0,0,0.24);
+       z-index: 5;
+       pointer-events: none;
+     }
+    .region::before { left: -4px; }
+    .region::after { right: -4px; }
+     .region .region-handle,
+     .region .handle,
+     .region [part~="region-handle"],
+     .region [part~="region-handle-left"],
+     .region [part~="region-handle-right"] {
+      width: 7px !important;
+      height: 20px !important;
+      top: 50% !important;
+     transform: translateY(-50%) !important;
+     margin-top: 0 !important;
+     border-radius: 999px !important;
+     background: ${accent} !important;
+     border: 1px solid rgba(255,255,255,0.9) !important;
+     box-shadow: 0 2px 8px rgba(0,0,0,0.24) !important;
+     opacity: 1 !important;
+   }
+     .region[data-pomchat-nearby="1"]::before,
+     .region[data-pomchat-nearby="1"]::after,
+     .region[data-pomchat-nearby="1"] .region-handle,
+     .region[data-pomchat-nearby="1"] .handle,
+     .region[data-pomchat-nearby="1"] [part~="region-handle"],
+     .region[data-pomchat-nearby="1"] [part~="region-handle-left"],
+     .region[data-pomchat-nearby="1"] [part~="region-handle-right"] {
+      display: none !important;
+      }
+      .region[data-pomchat-background-slide="1"] {
+        border: 1px solid transparent !important;
+        background: ${rgba(accent, 0.18)} !important;
+        box-shadow: inset 0 0 0 1px ${rgba(accent, 0.42)} !important;
+      }
+      .region[data-pomchat-background-slide="1"]::before,
+      .region[data-pomchat-background-slide="1"]::after,
+      .region[data-pomchat-background-slide="1"] .region-handle,
+      .region[data-pomchat-background-slide="1"] .handle,
+      .region[data-pomchat-background-slide="1"] [part~="region-handle"],
+      .region[data-pomchat-background-slide="1"] [part~="region-handle-left"],
+      .region[data-pomchat-background-slide="1"] [part~="region-handle-right"] {
+        display: none !important;
+      }
+    `;
+};
+
 const formatTime = (seconds: number) => {
   if (isNaN(seconds) || !isFinite(seconds)) return '00:00.00';
   const ticks = Math.round(seconds * 100);
@@ -143,7 +257,17 @@ export const PlayerControls = memo(function PlayerControls({
   
   const waveformRef = useRef<HTMLDivElement>(null);
   const durationRef = useRef(duration);
+  const onSeekRef = useRef(onSeek);
   const onWaveformZoomLevelChangeRef = useRef(onWaveformZoomLevelChange);
+  const waveformAppearanceRef = useRef({
+    waveColor: waveformBaseColor,
+    progressColor: waveformProgressColor,
+    height: waveformHeight,
+    secondaryThemeColor,
+  });
+  const hoverRafRef = useRef(0);
+  const pendingHoverRef = useRef<{ x: number; time: number } | null>(null);
+  const [isTimelineDragging, setIsTimelineDragging] = useState(false);
   const wavesurfer = useRef<WaveSurfer | null>(null);
   const wsRegions = useRef<WaveformRegionsPlugin | null>(null);
   const hasUserAdjustedZoomRef = useRef(false);
@@ -204,8 +328,10 @@ export const PlayerControls = memo(function PlayerControls({
   const rangeRight = waveformDuration > 0 ? clampedExportEnd / waveformDuration * overlayTrackWidth - waveformOverlayMetrics.scrollLeft : 0;
   // Split the hit areas even when both endpoints occupy the same pixel.
   const handleSplit = Math.max(handleTarget, Math.min(waveformViewportWidth - handleTarget, (rangeLeft + rangeRight) / 2));
-  const backgroundSlidesBelow = backgroundSlides.filter((slide) => slide.layer !== 'overlay').sort((a, b) => (b.backgroundOrder ?? 0) - (a.backgroundOrder ?? 0));
-  const backgroundSlidesAbove = backgroundSlides.filter((slide) => slide.layer === 'overlay').sort((a, b) => (b.overlayOrder ?? 0) - (a.overlayOrder ?? 0));
+  const { backgroundSlidesBelow, backgroundSlidesAbove } = useMemo(() => ({
+    backgroundSlidesBelow: backgroundSlides.filter((slide) => slide.layer !== 'overlay').sort((a, b) => (b.backgroundOrder ?? 0) - (a.backgroundOrder ?? 0)),
+    backgroundSlidesAbove: backgroundSlides.filter((slide) => slide.layer === 'overlay').sort((a, b) => (b.overlayOrder ?? 0) - (a.overlayOrder ?? 0)),
+  }), [backgroundSlides]);
   const backgroundSlideBarHeight = 3;
   const backgroundSlideTrackGap = 11;
   const backgroundSlideTrackPaddingTop = 10;
@@ -214,41 +340,45 @@ export const PlayerControls = memo(function PlayerControls({
   const backgroundSlideTrackContentHeight = Math.min(128, backgroundSlideTrackInnerHeight);
   const backgroundSlideTrackHeight = backgroundSlides.length > 0 ? (isBackgroundSlideTrackCollapsed ? 8 : backgroundSlideTrackContentHeight + backgroundSlideTrackPaddingTop + backgroundSlideTrackPaddingBottom) : 0;
   const backgroundSlideGapToExportBar = backgroundSlides.length > 0 ? 7 : 1;
-  const backgroundSlideGuideLines = isBackgroundSlideTrackCollapsed
-    ? []
-    : [
-        ...backgroundSlidesAbove.map((_, index) => ({
-          key: `overlay-${index}`,
-          top: backgroundSlideTrackPaddingTop + index * (backgroundSlideBarHeight + backgroundSlideTrackGap) + Math.floor(backgroundSlideBarHeight / 2) + 1,
-        })),
-        ...backgroundSlidesBelow.map((_, index) => ({
-          key: `background-${index}`,
-          top: backgroundSlideTrackPaddingTop
-            + backgroundSlidesAbove.length * (backgroundSlideBarHeight + backgroundSlideTrackGap)
-            + backgroundSlideTrackGap
-            + index * (backgroundSlideBarHeight + backgroundSlideTrackGap)
-            + Math.floor(backgroundSlideBarHeight / 2)
-            + 1,
-        })),
-      ];
-  const backgroundSlideBars = waveformDuration > 0
-    ? [
-        ...backgroundSlidesAbove.map((slide, index) => ({
-          ...slide,
-          group: 'overlay' as const,
-          trackIndex: index,
-          left: `${Math.max(0, Math.min(100, (slide.start / waveformDuration) * 100))}%`,
-          width: `${Math.max(0, Math.min(100, ((Math.max(slide.end, slide.start) - slide.start) / waveformDuration) * 100))}%`,
-        })),
-        ...backgroundSlidesBelow.map((slide, index) => ({
-          ...slide,
-          group: 'background' as const,
-          trackIndex: index,
-          left: `${Math.max(0, Math.min(100, (slide.start / waveformDuration) * 100))}%`,
-          width: `${Math.max(0, Math.min(100, ((Math.max(slide.end, slide.start) - slide.start) / waveformDuration) * 100))}%`,
-        })),
-      ]
-    : [];
+  const backgroundSlideGuideLines = useMemo(() => (
+    isBackgroundSlideTrackCollapsed
+      ? []
+      : [
+          ...backgroundSlidesAbove.map((_, index) => ({
+            key: `overlay-${index}`,
+            top: backgroundSlideTrackPaddingTop + index * (backgroundSlideBarHeight + backgroundSlideTrackGap) + Math.floor(backgroundSlideBarHeight / 2) + 1,
+          })),
+          ...backgroundSlidesBelow.map((_, index) => ({
+            key: `background-${index}`,
+            top: backgroundSlideTrackPaddingTop
+              + backgroundSlidesAbove.length * (backgroundSlideBarHeight + backgroundSlideTrackGap)
+              + backgroundSlideTrackGap
+              + index * (backgroundSlideBarHeight + backgroundSlideTrackGap)
+              + Math.floor(backgroundSlideBarHeight / 2)
+              + 1,
+          })),
+        ]
+  ), [isBackgroundSlideTrackCollapsed, backgroundSlidesAbove, backgroundSlidesBelow]);
+  const backgroundSlideBars = useMemo(() => (
+    waveformDuration > 0
+      ? [
+          ...backgroundSlidesAbove.map((slide, index) => ({
+            ...slide,
+            group: 'overlay' as const,
+            trackIndex: index,
+            left: `${Math.max(0, Math.min(100, (slide.start / waveformDuration) * 100))}%`,
+            width: `${Math.max(0, Math.min(100, ((Math.max(slide.end, slide.start) - slide.start) / waveformDuration) * 100))}%`,
+          })),
+          ...backgroundSlidesBelow.map((slide, index) => ({
+            ...slide,
+            group: 'background' as const,
+            trackIndex: index,
+            left: `${Math.max(0, Math.min(100, (slide.start / waveformDuration) * 100))}%`,
+            width: `${Math.max(0, Math.min(100, ((Math.max(slide.end, slide.start) - slide.start) / waveformDuration) * 100))}%`,
+          })),
+        ]
+      : []
+  ), [backgroundSlidesAbove, backgroundSlidesBelow, waveformDuration]);
   const hasStartRangeSubtitle = Boolean(rangeSubtitle && rangeSubtitle.start >= 0);
   const hasEndRangeSubtitle = Boolean(rangeSubtitle && rangeSubtitle.end >= 0);
   const rangeTooltipStyle = {
@@ -282,12 +412,25 @@ export const PlayerControls = memo(function PlayerControls({
   }, [duration]);
 
   useEffect(() => {
+    onSeekRef.current = onSeek;
+  }, [onSeek]);
+
+  useEffect(() => {
     onWaveformZoomLevelChangeRef.current = onWaveformZoomLevelChange;
   }, [onWaveformZoomLevelChange]);
 
   useEffect(() => {
     onEditingSubChangeRef.current = onEditingSubChange;
   }, [onEditingSubChange]);
+
+  useLayoutEffect(() => {
+    waveformAppearanceRef.current = {
+      waveColor: waveformBaseColor,
+      progressColor: waveformProgressColor,
+      height: waveformHeight,
+      secondaryThemeColor,
+    };
+  }, [waveformBaseColor, waveformProgressColor, waveformHeight, secondaryThemeColor]);
 
   useEffect(() => {
     const audio = audioRef.current;
@@ -297,8 +440,9 @@ export const PlayerControls = memo(function PlayerControls({
 
     let rafId = 0;
     const syncFromAudio = () => {
-      if (!Number.isFinite(audio.currentTime)) return;
-      setDisplayCurrentTime(audio.currentTime);
+      const next = audio.currentTime;
+      if (!Number.isFinite(next)) return;
+      setDisplayCurrentTime((prev) => (prev === next ? prev : next));
     };
 
     const handleSeeked = () => syncFromAudio();
@@ -381,139 +525,31 @@ export const PlayerControls = memo(function PlayerControls({
     const readyResetTimer = window.setTimeout(() => setIsWaveformReady(false), 0);
     waveformContainer.innerHTML = '';
 
+    const initialAppearance = waveformAppearanceRef.current;
     wavesurfer.current = WaveSurfer.create({
       container: waveformContainer,
-      waveColor: waveformBaseColor,
-      progressColor: waveformProgressColor,
+      waveColor: initialAppearance.waveColor,
+      progressColor: initialAppearance.progressColor,
       cursorColor: 'transparent',
       cursorWidth: 0,
       barWidth: 2,
       barGap: 1,
       barRadius: 2,
-      height: waveformHeight,
+      height: initialAppearance.height,
       normalize: true,
       minPxPerSec: 50,
     });
 
-    // Inject custom scrollbar styles into WaveSurfer's shadow wrapper
-    const injectScrollbarStyle = () => {
-      const host = waveformContainer.firstElementChild;
-      if (host && host.shadowRoot) {
-        if (!host.shadowRoot.querySelector('#ws-custom-scrollbar')) {
-          const style = document.createElement('style');
-          style.id = 'ws-custom-scrollbar';
-          style.textContent = `
-            ::-webkit-scrollbar { height: 6px; }
-            ::-webkit-scrollbar-track { background: transparent; }
-            ::-webkit-scrollbar-thumb { background: ${rgba(secondaryThemeColor, 0.45)}; border-radius: 10px; }
-            ::-webkit-scrollbar-thumb:hover { background: ${rgba(secondaryThemeColor, 0.65)}; }
-          `;
-          host.shadowRoot.appendChild(style);
-        }
-
-          if (!host.shadowRoot.querySelector('#ws-region-style')) {
-            const regionStyle = document.createElement('style');
-            regionStyle.id = 'ws-region-style';
-            regionStyle.textContent = `
-              .region[data-pomchat-nearby="1"] {
-                border: 1px solid transparent !important;
-                background:
-                 linear-gradient(
-                   to right,
-                   ${rgba(secondaryThemeColor, 0.62)} 0,
-                   ${rgba(secondaryThemeColor, 0.62)} 1px,
-                   transparent 1px,
-                   transparent calc(100% - 1px),
-                   ${rgba(secondaryThemeColor, 0.62)} calc(100% - 1px),
-                   ${rgba(secondaryThemeColor, 0.62)} 100%
-                 ),
-                 ${rgba(secondaryThemeColor, 0.16)} !important;
-                box-shadow: none !important;
-               }
-               .region {
-                border: 1px solid transparent !important;
-                background:
-                  linear-gradient(
-                   to right,
-                   ${rgba(secondaryThemeColor, 0.95)} 0,
-                   ${rgba(secondaryThemeColor, 0.95)} 2px,
-                   transparent 2px,
-                   transparent calc(100% - 2px),
-                   ${rgba(secondaryThemeColor, 0.95)} calc(100% - 2px),
-                   ${rgba(secondaryThemeColor, 0.95)} 100%
-                 ),
-                 linear-gradient(90deg, ${secondaryThemeColor}55, ${secondaryThemeColor}2f) !important;
-                box-shadow: none !important;
-               }
-               .region::before,
-               .region::after {
-                 content: '';
-                 position: absolute;
-                 top: 50%;
-                transform: translateY(-50%);
-               width: 7px;
-               height: 20px;
-                border-radius: 999px;
-               background: ${secondaryThemeColor};
-               border: 1px solid rgba(255,255,255,0.9);
-               box-shadow: 0 2px 8px rgba(0,0,0,0.24);
-                 z-index: 5;
-                 pointer-events: none;
-               }
-              .region::before { left: -4px; }
-              .region::after { right: -4px; }
-               .region .region-handle,
-               .region .handle,
-               .region [part~="region-handle"],
-               .region [part~="region-handle-left"],
-               .region [part~="region-handle-right"] {
-                width: 7px !important;
-                height: 20px !important;
-                top: 50% !important;
-               transform: translateY(-50%) !important;
-               margin-top: 0 !important;
-               border-radius: 999px !important;
-               background: ${secondaryThemeColor} !important;
-               border: 1px solid rgba(255,255,255,0.9) !important;
-               box-shadow: 0 2px 8px rgba(0,0,0,0.24) !important;
-               opacity: 1 !important;
-             }
-               .region[data-pomchat-nearby="1"]::before,
-               .region[data-pomchat-nearby="1"]::after,
-               .region[data-pomchat-nearby="1"] .region-handle,
-               .region[data-pomchat-nearby="1"] .handle,
-               .region[data-pomchat-nearby="1"] [part~="region-handle"],
-               .region[data-pomchat-nearby="1"] [part~="region-handle-left"],
-               .region[data-pomchat-nearby="1"] [part~="region-handle-right"] {
-                display: none !important;
-                }
-                .region[data-pomchat-background-slide="1"] {
-                  border: 1px solid transparent !important;
-                  background: ${rgba(secondaryThemeColor, 0.18)} !important;
-                  box-shadow: inset 0 0 0 1px ${rgba(secondaryThemeColor, 0.42)} !important;
-                }
-                .region[data-pomchat-background-slide="1"]::before,
-                .region[data-pomchat-background-slide="1"]::after,
-                .region[data-pomchat-background-slide="1"] .region-handle,
-                .region[data-pomchat-background-slide="1"] .handle,
-                .region[data-pomchat-background-slide="1"] [part~="region-handle"],
-                .region[data-pomchat-background-slide="1"] [part~="region-handle-left"],
-                .region[data-pomchat-background-slide="1"] [part~="region-handle-right"] {
-                  display: none !important;
-                }
-              `;
-            host.shadowRoot.appendChild(regionStyle);
-          }
-      }
+    const syncShadowStyles = () => {
+      applyWaveformShadowStyles(waveformContainer, waveformAppearanceRef.current.secondaryThemeColor, true);
     };
 
     wavesurfer.current.on('ready', () => {
       setIsWaveformReady(true);
-      injectScrollbarStyle();
+      syncShadowStyles();
     });
-    // Fallback if ready fired too fast
-    setTimeout(injectScrollbarStyle, 100);
-    setTimeout(injectScrollbarStyle, 500);
+    const styleTimer1 = window.setTimeout(syncShadowStyles, 100);
+    const styleTimer2 = window.setTimeout(syncShadowStyles, 500);
 
     // Calculate minimum zoom to fit the entire audio
     wavesurfer.current.on('decode', () => {
@@ -592,18 +628,33 @@ export const PlayerControls = memo(function PlayerControls({
     });
 
     wavesurfer.current.on('interaction', (newTime) => {
-      onSeek(newTime);
+      onSeekRef.current(newTime);
     });
 
     return () => {
       window.clearTimeout(readyResetTimer);
+      window.clearTimeout(styleTimer1);
+      window.clearTimeout(styleTimer2);
       setIsWaveformReady(false);
       wavesurfer.current?.destroy();
       wavesurfer.current = null;
       wsRegions.current = null;
       waveformContainer.innerHTML = '';
     };
-  }, [audioBlob, audioPath, waveformSourcePath, waveformProjectPath, isDarkMode, onSeek, audioRef, waveformBaseColor, waveformHeight, waveformProgressColor, secondaryThemeColor, applyZoomLevel]);
+  }, [audioBlob, audioPath, waveformSourcePath, waveformProjectPath, audioRef, applyZoomLevel]);
+
+  // Repaint WaveSurfer colors and shadow styles in place on theme changes without re-decoding audio.
+  useLayoutEffect(() => {
+    const ws = wavesurfer.current;
+    if (ws) {
+      ws.setOptions({
+        waveColor: waveformBaseColor,
+        progressColor: waveformProgressColor,
+        height: waveformHeight,
+      });
+    }
+    applyWaveformShadowStyles(waveformRef.current, secondaryThemeColor, false);
+  }, [waveformBaseColor, waveformProgressColor, waveformHeight, secondaryThemeColor, isDarkMode]);
 
   useEffect(() => {
     const updateOverlayMetrics = () => {
@@ -836,7 +887,12 @@ export const PlayerControls = memo(function PlayerControls({
   }, [editingSub, nearbySubtitles, rangeSubtitle, secondaryThemeColor, isDarkMode]);
 
   useEffect(() => {
-    const handlePointerMove = (event: PointerEvent) => {
+    if (!isTimelineDragging) return;
+    let dragRafId = 0;
+    let pendingEvent: { clientX: number; clientY: number } | null = null;
+    let latestExportRange: { start: number; end: number } | null = null;
+
+    const applyPointerMove = (clientX: number, clientY: number) => {
       const pointerWaveformDuration = Math.max(duration || 0, defaultExportEnd || 0, exportRangeEnd || 0);
 
       const asset = backgroundSlideDragRef.current;
@@ -850,7 +906,7 @@ export const PlayerControls = memo(function PlayerControls({
       }
 
       const scrollLeft = scrollElement?.scrollLeft ?? waveformOverlayMetrics.scrollLeft;
-      const relativeX = event.clientX - viewportRect.left + scrollLeft;
+      const relativeX = clientX - viewportRect.left + scrollLeft;
       const pointerTime = relativeX / waveformOverlayMetrics.wrapperWidth * pointerWaveformDuration;
       const delta = pointerTime - dragTarget.anchorTime;
       const { initialStart, initialEnd } = dragTarget;
@@ -862,16 +918,39 @@ export const PlayerControls = memo(function PlayerControls({
       const end = mode === 'start' ? initialEnd : mode === 'move' ? start + span
         : Math.max(initialStart, Math.min(pointerWaveformDuration, Number((initialEnd + delta).toFixed(2))));
       const text = mode === 'move' ? formatTime(start) + ' – ' + formatTime(end) : formatTime(mode === 'start' ? start : end);
-      setDragTip({ x: event.clientX, y: event.clientY, text });
+      setDragTip({ x: clientX, y: clientY, text });
       if (asset) {
         onBackgroundSlidesChange?.(backgroundSlides.map(slide => slide.id === asset.id ? { ...slide, start, end } : slide));
       } else {
+        latestExportRange = { start, end };
         setDragPreviewRangeState({ start, end, baseStart: exportRangeStart, baseEnd: exportRangeEnd });
       }
     };
 
+    const handlePointerMove = (event: PointerEvent) => {
+      pendingEvent = { clientX: event.clientX, clientY: event.clientY };
+      if (dragRafId) return;
+      dragRafId = window.requestAnimationFrame(() => {
+        dragRafId = 0;
+        if (pendingEvent) {
+          const { clientX, clientY } = pendingEvent;
+          pendingEvent = null;
+          applyPointerMove(clientX, clientY);
+        }
+      });
+    };
+
     const handlePointerUp = () => {
+      if (dragRafId) {
+        window.cancelAnimationFrame(dragRafId);
+        dragRafId = 0;
+        if (pendingEvent) {
+          applyPointerMove(pendingEvent.clientX, pendingEvent.clientY);
+          pendingEvent = null;
+        }
+      }
       setDragTip(null);
+      setIsTimelineDragging(false);
       if (backgroundSlideDragRef.current) {
         backgroundSlideDragRef.current = null;
         document.body.style.userSelect = '';
@@ -879,8 +958,9 @@ export const PlayerControls = memo(function PlayerControls({
         return;
       }
 
-      if (exportRangeDragRef.current && dragPreviewRange) {
-        onExportRangeChange(dragPreviewRange);
+      const finalRange = latestExportRange ?? dragPreviewRange;
+      if (exportRangeDragRef.current && finalRange) {
+        onExportRangeChange(finalRange);
       }
       exportRangeDragRef.current = null;
       setDragPreviewRangeState(null);
@@ -893,11 +973,12 @@ export const PlayerControls = memo(function PlayerControls({
     window.addEventListener('pointercancel', handlePointerUp);
 
     return () => {
+      if (dragRafId) window.cancelAnimationFrame(dragRafId);
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('pointerup', handlePointerUp);
       window.removeEventListener('pointercancel', handlePointerUp);
     };
-  }, [backgroundSlides, defaultExportEnd, dragPreviewRange, duration, exportRangeEnd, exportRangeStart, getWaveformOverlayElements, onBackgroundSlidesChange, onExportRangeChange, waveformOverlayMetrics]);
+  }, [isTimelineDragging, backgroundSlides, defaultExportEnd, dragPreviewRange, duration, exportRangeEnd, exportRangeStart, getWaveformOverlayElements, onBackgroundSlidesChange, onExportRangeChange, waveformOverlayMetrics]);
 
   // Removed manual Sync effect since WaveSurfer syncs via the media element automatically.
   // UI time display is read directly from the audio element.
@@ -924,17 +1005,35 @@ export const PlayerControls = memo(function PlayerControls({
     const ratio = Math.max(0, Math.min(1, relativeX / rect.width));
     onSeek(ratio * waveformDuration);
   }, [onSeek, waveformDuration]);
+  useEffect(() => () => {
+    if (hoverRafRef.current) window.cancelAnimationFrame(hoverRafRef.current);
+  }, []);
+
+  const scheduleWaveformHover = useCallback((next: { x: number; time: number } | null) => {
+    pendingHoverRef.current = next;
+    if (hoverRafRef.current) return;
+    hoverRafRef.current = window.requestAnimationFrame(() => {
+      hoverRafRef.current = 0;
+      const latest = pendingHoverRef.current;
+      setWaveformHoverPreview((prev) => (
+        prev && latest && Math.abs(prev.x - latest.x) < 0.5 && Math.abs(prev.time - latest.time) < 0.005
+          ? prev
+          : latest
+      ));
+    });
+  }, []);
+
   const handlePlaceholderWaveformHover = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
     if (waveformDuration <= 0) {
-      setWaveformHoverPreview(null);
+      scheduleWaveformHover(null);
       return;
     }
 
     const rect = event.currentTarget.getBoundingClientRect();
     const relativeX = Math.max(0, Math.min(rect.width, event.clientX - rect.left));
     const ratio = rect.width > 0 ? relativeX / rect.width : 0;
-    setWaveformHoverPreview({ x: relativeX, time: ratio * waveformDuration });
-  }, [waveformDuration]);
+    scheduleWaveformHover({ x: relativeX, time: ratio * waveformDuration });
+  }, [scheduleWaveformHover, waveformDuration]);
   const getPointerTime = useCallback((clientX: number) => {
     const viewportRect = waveformRef.current?.getBoundingClientRect();
     const pointerWaveformDuration = Math.max(duration || 0, defaultExportEnd || 0, exportRangeEnd || 0);
@@ -949,7 +1048,7 @@ export const PlayerControls = memo(function PlayerControls({
   }, [defaultExportEnd, duration, exportRangeEnd, getWaveformOverlayElements, waveformOverlayMetrics.scrollLeft, waveformOverlayMetrics.wrapperWidth]);
   const handleRealWaveformHover = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
     if (waveformVisualDuration <= 0) {
-      setWaveformHoverPreview(null);
+      scheduleWaveformHover(null);
       return;
     }
 
@@ -960,9 +1059,14 @@ export const PlayerControls = memo(function PlayerControls({
     const scrollLeft = waveformOverlayMetrics.scrollLeft;
     const absoluteX = Math.max(0, Math.min(contentWidth, scrollLeft + scrollRatio * rect.width));
     const time = contentWidth > 0 ? (absoluteX / contentWidth) * waveformVisualDuration : 0;
-    setWaveformHoverPreview({ x: relativeX, time });
-  }, [waveformOverlayMetrics.scrollLeft, waveformOverlayMetrics.wrapperWidth, waveformVisualDuration]);
+    scheduleWaveformHover({ x: relativeX, time });
+  }, [scheduleWaveformHover, waveformOverlayMetrics.scrollLeft, waveformOverlayMetrics.wrapperWidth, waveformVisualDuration]);
   const clearWaveformHover = useCallback(() => {
+    if (hoverRafRef.current) {
+      window.cancelAnimationFrame(hoverRafRef.current);
+      hoverRafRef.current = 0;
+    }
+    pendingHoverRef.current = null;
     setWaveformHoverPreview(null);
   }, []);
 
@@ -1125,6 +1229,7 @@ export const PlayerControls = memo(function PlayerControls({
                               event.stopPropagation();
                               event.currentTarget.setPointerCapture(event.pointerId);
                               backgroundSlideDragRef.current = { id: slide.id, edge: 'move', initialStart: slide.start, initialEnd: slide.end, anchorTime: getPointerTime(event.clientX) };
+                              setIsTimelineDragging(true);
                               document.body.style.userSelect = 'none';
                               document.body.style.cursor = 'grabbing';
                             }}
@@ -1181,6 +1286,7 @@ export const PlayerControls = memo(function PlayerControls({
                                 event.stopPropagation();
                                 event.currentTarget.setPointerCapture(event.pointerId);
                                 backgroundSlideDragRef.current = { id: slide.id, edge, initialStart: slide.start, initialEnd: slide.end, anchorTime: getPointerTime(event.clientX) };
+                                setIsTimelineDragging(true);
                                 document.body.style.userSelect = 'none';
                                 document.body.style.cursor = 'ew-resize';
                               }}>
@@ -1227,6 +1333,7 @@ export const PlayerControls = memo(function PlayerControls({
                     event.preventDefault();
                     event.stopPropagation();
                     exportRangeDragRef.current = { mode: 'move', initialStart: exportRangeStart, initialEnd: exportRangeEnd, anchorTime: getPointerTime(event.clientX) };
+                    setIsTimelineDragging(true);
                     document.body.style.userSelect = 'none';
                     document.body.style.cursor = 'grabbing';
                   }}
@@ -1253,6 +1360,7 @@ export const PlayerControls = memo(function PlayerControls({
                         event.preventDefault();
                         event.currentTarget.setPointerCapture(event.pointerId);
                         exportRangeDragRef.current = { mode, initialStart: exportRangeStart, initialEnd: exportRangeEnd, anchorTime: getPointerTime(event.clientX) };
+                        setIsTimelineDragging(true);
                         document.body.style.userSelect = 'none';
                         document.body.style.cursor = 'ew-resize';
                       }}

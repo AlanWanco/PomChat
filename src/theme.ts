@@ -95,7 +95,31 @@ const mix = (base: string, target: string, amount: number) => {
   return `#${channel(a.r, b.r)}${channel(a.g, b.g)}${channel(a.b, b.b)}`;
 };
 
-export const createThemeTokens = (themeColor: string, isDarkMode: boolean) => {
+export interface ThemeTokens {
+  accent: string;
+  accentSoft: string;
+  accentMuted: string;
+  accentBorder: string;
+  accentStrongBorder: string;
+  appBg: string;
+  panelBg: string;
+  panelBgElevated: string;
+  panelBgSubtle: string;
+  toolbarBg: string;
+  cardBg: string;
+  hoverBg: string;
+  border: string;
+  text: string;
+  textMuted: string;
+  textSoft: string;
+  inputBg: string;
+  shadow: string;
+}
+
+const themeTokensCache = new Map<string, ThemeTokens>();
+const MAX_THEME_TOKENS_CACHE = 32;
+
+const buildThemeTokens = (themeColor: string, isDarkMode: boolean): ThemeTokens => {
   let accent = themeColor;
   
   // 在深色模式下降低主题色饱和度
@@ -146,4 +170,17 @@ export const createThemeTokens = (themeColor: string, isDarkMode: boolean) => {
     inputBg: rgba(mix(accent, '#ffffff', 0.96), 0.98),
     shadow: 'rgba(15, 23, 42, 0.08)'
   };
+};
+
+export const createThemeTokens = (themeColor: string, isDarkMode: boolean): ThemeTokens => {
+  const key = `${themeColor}|${isDarkMode ? 1 : 0}`;
+  const cached = themeTokensCache.get(key);
+  if (cached) return cached;
+  const tokens = buildThemeTokens(themeColor, isDarkMode);
+  if (themeTokensCache.size >= MAX_THEME_TOKENS_CACHE) {
+    const oldestKey = themeTokensCache.keys().next().value;
+    if (oldestKey !== undefined) themeTokensCache.delete(oldestKey);
+  }
+  themeTokensCache.set(key, tokens);
+  return tokens;
 };

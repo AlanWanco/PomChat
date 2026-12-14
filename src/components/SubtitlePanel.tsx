@@ -182,7 +182,8 @@ export const SubtitlePanel = memo(function SubtitlePanel({ subtitles, speakers, 
   useLayoutEffect(() => {
     projectPathRef.current = projectPath;
   }, [projectPath]);
-  const [compactScrollTop, setCompactScrollTop] = useState(0);
+  const [compactVisibleStart, setCompactVisibleStart] = useState(0);
+  const compactScrollRafRef = useRef(0);
   const [compactViewportHeight, setCompactViewportHeight] = useState(0);
   const COMPACT_ROW_HEIGHT = 34;
   const searchMatches = useMemo(() => {
@@ -374,7 +375,20 @@ export const SubtitlePanel = memo(function SubtitlePanel({ subtitles, speakers, 
     return () => observer.disconnect();
   }, [compactMode]);
 
-  const compactVisibleStart = Math.max(0, Math.floor(compactScrollTop / COMPACT_ROW_HEIGHT) - 8);
+  useEffect(() => () => {
+    if (compactScrollRafRef.current) window.cancelAnimationFrame(compactScrollRafRef.current);
+  }, []);
+
+  const handleCompactScroll = useCallback((event: React.UIEvent<HTMLDivElement>) => {
+    const target = event.currentTarget;
+    if (compactScrollRafRef.current) return;
+    compactScrollRafRef.current = window.requestAnimationFrame(() => {
+      compactScrollRafRef.current = 0;
+      const nextStart = Math.max(0, Math.floor(target.scrollTop / COMPACT_ROW_HEIGHT) - 8);
+      setCompactVisibleStart((prev) => (prev === nextStart ? prev : nextStart));
+    });
+  }, []);
+
   const compactVisibleCount = Math.ceil((compactViewportHeight || 360) / COMPACT_ROW_HEIGHT) + 16;
   const compactVisibleEnd = Math.min(subtitles.length, compactVisibleStart + compactVisibleCount);
   const compactVisibleRows = subtitles.slice(compactVisibleStart, compactVisibleEnd);
@@ -978,7 +992,7 @@ export const SubtitlePanel = memo(function SubtitlePanel({ subtitles, speakers, 
             style={{ borderColor: `${secondaryThemeColor}33`, backgroundColor: uiTheme.cardBg }}
             onWheel={pauseAutoFollowOnUserScroll}
             onTouchMove={pauseAutoFollowOnUserScroll}
-            onScroll={(e) => setCompactScrollTop(e.currentTarget.scrollTop)}
+            onScroll={handleCompactScroll}
           >
             {subtitles.length === 0 ? (
               <div className="p-8 text-center text-xs opacity-50">{t('subtitle.empty')}</div>
@@ -1111,13 +1125,15 @@ export const SubtitlePanel = memo(function SubtitlePanel({ subtitles, speakers, 
                 onDoubleClick={(e) => {
                   if (!isInlineEditing && !multiSelectMode) startInlineEdit(sub, e);
                 }}
-                className={`p-3 rounded-lg border text-xs transition-all duration-200 relative group
+                className={`p-3 rounded-lg border text-xs transition-[background-color,border-color,box-shadow,opacity] duration-200 relative group
                   ${isInlineEditing ? (isDarkMode ? 'bg-gray-800' : 'bg-gray-50') : 
                    isRegionEditing ? (isDarkMode ? 'bg-gray-800 border-green-500 shadow-[0_0_10px_rgba(34,197,94,0.2)]' : 'bg-green-50 border-green-400 shadow-sm') :
                     (isActive ? `cursor-pointer` : `${hoverClass} cursor-pointer`)}
                 `}
                 style={{
                   contain: 'layout style',
+                  contentVisibility: isInlineEditing ? undefined : 'auto',
+                  containIntrinsicSize: isInlineEditing ? undefined : 'auto 76px',
                   ...(isInlineEditing
                     ? { borderColor: `${themeColor}88`, backgroundColor: `${themeColor}${isDarkMode ? '18' : '10'}` }
                     : isSelected

@@ -5,6 +5,7 @@ import { Toast, type ToastType } from './components/ui/Toast';
 import { Dialog } from './components/ui/Dialog';
 import { SettingsDialogPanel } from './components/ui/SettingsDialogPanel';
 import { hasOpenDialog } from './utils/dialogStack';
+import { runThemeColorTransition } from './utils/themeTransition';
 import { flushSync } from 'react-dom';
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /* eslint-disable react-hooks/exhaustive-deps */
@@ -1386,18 +1387,61 @@ function WorkspaceSidebar({ open, side, width, borderColor, children }: {
     const element = panel.current;
     if (!element || previousOpen.current === open) return;
     previousOpen.current = open;
+    const resetOverlayStyles = () => {
+      element.style.position = '';
+      element.style.top = '';
+      element.style.bottom = '';
+      element.style.left = '';
+      element.style.right = '';
+      element.style.pointerEvents = '';
+      element.style.willChange = '';
+    };
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      element.getAnimations().forEach((animation) => animation.cancel());
+      resetOverlayStyles();
       setMounted(open);
       return;
     }
-    const margin = side === 'left' ? 'marginLeft' : 'marginRight';
-    const start = mounted ? getComputedStyle(element)[margin] : `${-width}px`;
-    element.getAnimations().forEach(animation => animation.cancel());
-    if (open) setMounted(true);
-    const animation = element.animate([{ [margin]: start }, { [margin]: open ? '0px' : `${-width}px` }], {
-      duration: 180, easing: 'ease-out', fill: open ? 'none' : 'forwards',
-    });
-    animation.onfinish = () => setMounted(open);
+    const hiddenX = side === 'left' ? -width : width;
+    const computedTransform = getComputedStyle(element).transform;
+    const currentX = computedTransform && computedTransform !== 'none'
+      ? new DOMMatrixReadOnly(computedTransform).m41
+      : (mounted ? 0 : hiddenX);
+    element.getAnimations().forEach((animation) => animation.cancel());
+
+    if (open) {
+      resetOverlayStyles();
+      setMounted(true);
+    } else {
+      const leftOffset = side === 'left' ? element.offsetLeft : 0;
+      element.style.position = 'absolute';
+      element.style.top = '0px';
+      element.style.bottom = '0px';
+      if (side === 'left') {
+        element.style.left = `${leftOffset}px`;
+        element.style.right = '';
+      } else {
+        element.style.right = '0px';
+        element.style.left = '';
+      }
+      element.style.pointerEvents = 'none';
+    }
+
+    element.style.willChange = 'transform';
+    const animation = element.animate(
+      [
+        { transform: `translateX(${currentX}px)` },
+        { transform: `translateX(${open ? 0 : hiddenX}px)` },
+      ],
+      { duration: 180, easing: 'ease-out', fill: open ? 'none' : 'forwards' },
+    );
+    animation.onfinish = () => {
+      resetOverlayStyles();
+      setMounted(open);
+    };
+    animation.oncancel = () => {
+      element.style.willChange = '';
+    };
   }, [open, mounted, side, width]);
 
   if (!open && !mounted) return null;
@@ -2120,102 +2164,120 @@ function App() {
   const aspectLabel = `${canvasWidth}:${canvasHeight}`;
 const [previewScale, setPreviewScale] = useState(1);
   const [previewFrameOverlayOffset, setPreviewFrameOverlayOffset] = useState({ left: 0, top: 0 });
+  const previewVisualMetricsRef = useRef<{ centerX: number; centerY: number; scale: number } | null>(null);
+  const prevSidebarToggleRef = useRef({ showSubtitlePanel, showSettings });
+
+  const syncPreviewLayoutMetrics = useCallback(() => {
+    const areaEl = previewAreaRef.current;
+    if (!areaEl) return null;
+    const styles = window.getComputedStyle(areaEl);
+    const paddingLeft = parseFloat(styles.paddingLeft || '0');
+    const paddingRight = parseFloat(styles.paddingRight || '0');
+    const paddingTop = parseFloat(styles.paddingTop || '0');
+    const paddingBottom = parseFloat(styles.paddingBottom || '0');
+    const availableWidth = areaEl.clientWidth - paddingLeft - paddingRight;
+    const availableHeight = areaEl.clientHeight - paddingTop - paddingBottom;
+    if (availableWidth <= 0 || availableHeight <= 0) return null;
+
+    const nextScale = Math.min(availableWidth / canvasWidth, availableHeight / canvasHeight);
+    const safeScale = Number.isFinite(nextScale) && nextScale > 0 ? nextScale : 1;
+    const nextLeft = paddingLeft + (availableWidth - canvasWidth * safeScale) / 2;
+    const nextTop = paddingTop + (availableHeight - canvasHeight * safeScale) / 2;
+    setPreviewScale((previous) => (Math.abs(previous - safeScale) < 1e-6 ? previous : safeScale));
+    setPreviewFrameOverlayOffset((prev) => (
+      Math.abs(prev.left - nextLeft) < 0.25 && Math.abs(prev.top - nextTop) < 0.25
+        ? prev
+        : { left: nextLeft, top: nextTop }
+    ));
+
+    const areaRect = areaEl.getBoundingClientRect();
+    const centerX = areaRect.left + paddingLeft + availableWidth / 2;
+    const centerY = areaRect.top + paddingTop + availableHeight / 2;
+    return { centerX, centerY, scale: safeScale };
+  }, [canvasWidth, canvasHeight]);
 
   useLayoutEffect(() => {
     const areaEl = previewAreaRef.current;
     if (!areaEl) return;
 
-    const updateScale = () => {
-      const styles = window.getComputedStyle(areaEl);
-      const horizontalPadding = parseFloat(styles.paddingLeft || '0') + parseFloat(styles.paddingRight || '0');
-      const verticalPadding = parseFloat(styles.paddingTop || '0') + parseFloat(styles.paddingBottom || '0');
-      const availableWidth = areaEl.clientWidth - horizontalPadding;
-      const availableHeight = areaEl.clientHeight - verticalPadding;
-
-      if (!availableWidth || !availableHeight) {
-        return;
-      }
-      const widthRatio = availableWidth / canvasWidth;
-      const heightRatio = availableHeight / canvasHeight;
-      const nextScale = Math.min(widthRatio, heightRatio);
-      const safeScale = Number.isFinite(nextScale) && nextScale > 0 ? nextScale : 1;
-      setPreviewScale((previous) => previous === safeScale ? previous : safeScale);
+    let rafId = 0;
+    const scheduleSync = () => {
+      if (rafId) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = 0;
+        const metrics = syncPreviewLayoutMetrics();
+        if (metrics) previewVisualMetricsRef.current = metrics;
+      });
     };
 
-    updateScale();
-    const rafId = window.requestAnimationFrame(updateScale);
-    const timeoutId = window.setTimeout(updateScale, 80);
-    const timeoutId2 = window.setTimeout(updateScale, 220);
-    const timeoutId3 = window.setTimeout(updateScale, 420);
-    const observer = new ResizeObserver(updateScale);
-    observer.observe(areaEl);
-    window.addEventListener('resize', updateScale);
+    const initial = syncPreviewLayoutMetrics();
+    if (initial) previewVisualMetricsRef.current = initial;
+    scheduleSync();
+
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(scheduleSync) : null;
+    observer?.observe(areaEl);
+    window.addEventListener('resize', scheduleSync);
 
     return () => {
-      window.cancelAnimationFrame(rafId);
-      window.clearTimeout(timeoutId);
-      window.clearTimeout(timeoutId2);
-      window.clearTimeout(timeoutId3);
-      observer.disconnect();
-      window.removeEventListener('resize', updateScale);
+      if (rafId) window.cancelAnimationFrame(rafId);
+      observer?.disconnect();
+      window.removeEventListener('resize', scheduleSync);
     };
-  }, [canvasWidth, canvasHeight, showSubtitlePanel, showSettings, subtitleWidth, settingsWidth, shouldHideSidePanels, isMobileWebLayout, isMobileBottomPanelExpanded, mobileBottomPanelHeight, isMobileBottomPanelCollapsed]);
+  }, [syncPreviewLayoutMetrics, projectPath, config.projectId, shouldHideSidePanels, isMobileWebLayout, isMobileBottomPanelExpanded, isMobileBottomPanelCollapsed]);
 
   useLayoutEffect(() => {
-    const areaEl = previewAreaRef.current;
+    const prevToggle = prevSidebarToggleRef.current;
+    const toggled = prevToggle.showSubtitlePanel !== showSubtitlePanel || prevToggle.showSettings !== showSettings;
+    prevSidebarToggleRef.current = { showSubtitlePanel, showSettings };
+    if (!toggled || shouldHideSidePanels) return;
+
     const frameEl = previewFrameRef.current;
-    if (!areaEl || !frameEl) {
+    const prevMetrics = previewVisualMetricsRef.current;
+    let startMetrics = prevMetrics;
+    if (frameEl && frameEl.getAnimations().length > 0) {
+      const liveRect = frameEl.getBoundingClientRect();
+      if (liveRect.width > 0 && canvasWidth > 0) {
+        startMetrics = {
+          centerX: liveRect.left + liveRect.width / 2,
+          centerY: liveRect.top + liveRect.height / 2,
+          scale: liveRect.width / canvasWidth,
+        };
+      }
+      frameEl.getAnimations().forEach((animation) => animation.cancel());
+    }
+
+    const nextMetrics = syncPreviewLayoutMetrics();
+    if (!nextMetrics) return;
+    previewVisualMetricsRef.current = nextMetrics;
+
+    if (
+      !frameEl ||
+      !startMetrics ||
+      isInsertImageEditMode ||
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    ) {
       return;
     }
 
-    const updateOverlayOffset = () => {
-      const areaRect = areaEl.getBoundingClientRect();
-      const frameRect = frameEl.getBoundingClientRect();
-      setPreviewFrameOverlayOffset((prev) => (
-        prev.left === frameRect.left - areaRect.left && prev.top === frameRect.top - areaRect.top
-          ? prev
-          : { left: frameRect.left - areaRect.left, top: frameRect.top - areaRect.top }
-      ));
-    };
+    const dx = startMetrics.centerX - nextMetrics.centerX;
+    const dy = startMetrics.centerY - nextMetrics.centerY;
+    const scaleChanged = Math.abs(startMetrics.scale - nextMetrics.scale) > 0.001;
+    if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5 && !scaleChanged) return;
 
-    updateOverlayOffset();
-    const rafId = window.requestAnimationFrame(updateOverlayOffset);
-    const resizeObserver = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updateOverlayOffset) : null;
-    resizeObserver?.observe(areaEl);
-    resizeObserver?.observe(frameEl);
-    window.addEventListener('resize', updateOverlayOffset);
-
-    return () => {
-      window.cancelAnimationFrame(rafId);
-      resizeObserver?.disconnect();
-      window.removeEventListener('resize', updateOverlayOffset);
+    frameEl.style.willChange = 'transform';
+    const animation = frameEl.animate(
+      [
+        { transform: `translate(${dx}px, ${dy}px) scale(${startMetrics.scale})` },
+        { transform: `translate(0px, 0px) scale(${nextMetrics.scale})` },
+      ],
+      { duration: 180, easing: 'ease-out' },
+    );
+    const clearWillChange = () => {
+      frameEl.style.willChange = '';
     };
-  }, [previewScale, canvasWidth, canvasHeight, showSubtitlePanel, showSettings, subtitleWidth, settingsWidth, shouldHideSidePanels, isMobileWebLayout, isMobileBottomPanelExpanded, mobileBottomPanelHeight, isMobileBottomPanelCollapsed]);
-
-  useLayoutEffect(() => {
-    const forceScale = () => {
-      const areaEl = previewAreaRef.current;
-      if (!areaEl) return;
-      const styles = window.getComputedStyle(areaEl);
-      const horizontalPadding = parseFloat(styles.paddingLeft || '0') + parseFloat(styles.paddingRight || '0');
-      const verticalPadding = parseFloat(styles.paddingTop || '0') + parseFloat(styles.paddingBottom || '0');
-      const availableWidth = areaEl.clientWidth - horizontalPadding;
-      const availableHeight = areaEl.clientHeight - verticalPadding;
-      if (!availableWidth || !availableHeight) return;
-      const nextScale = Math.min(availableWidth / canvasWidth, availableHeight / canvasHeight);
-      const safeScale = Number.isFinite(nextScale) && nextScale > 0 ? nextScale : 1;
-      setPreviewScale((previous) => previous === safeScale ? previous : safeScale);
-    };
-
-    const t1 = window.setTimeout(forceScale, 50);
-    const t2 = window.setTimeout(forceScale, 180);
-    const t3 = window.setTimeout(forceScale, 420);
-    return () => {
-      window.clearTimeout(t1);
-      window.clearTimeout(t2);
-      window.clearTimeout(t3);
-    };
-  }, [projectPath, config.projectId, config.dimensions?.width, config.dimensions?.height, subtitles.length, isMobileBottomPanelExpanded, mobileBottomPanelHeight, isMobileBottomPanelCollapsed]);
+    animation.onfinish = clearWillChange;
+    animation.oncancel = clearWillChange;
+  }, [showSubtitlePanel, showSettings, shouldHideSidePanels, isInsertImageEditMode, canvasWidth, syncPreviewLayoutMetrics]);
 
   const normalizeSubtitleSpeakerFields = (subtitle: any) => {
     const speaker = config.speakers?.[subtitle.speakerId];
@@ -3330,12 +3392,30 @@ const [previewScale, setPreviewScale] = useState(1);
   }, [proxyState]);
 
   const handleThemeColorChangeTracked = useCallback((color: string) => {
-    previewHistoryChange('themeColor', () => setThemeColorState(color));
-  }, [previewHistoryChange]);
+    if (color === themeColorStateRef.current) return;
+    runThemeColorTransition(() => {
+      previewHistoryChange('themeColor', () => setThemeColorState(color));
+    });
+  }, [previewHistoryChange, themeColorStateRef]);
 
   const handleSecondaryThemeColorChangeTracked = useCallback((color: string) => {
-    previewHistoryChange('secondaryThemeColor', () => setSecondaryThemeColorState(color));
-  }, [previewHistoryChange]);
+    if (color === secondaryThemeColorStateRef.current) return;
+    runThemeColorTransition(() => {
+      previewHistoryChange('secondaryThemeColor', () => setSecondaryThemeColorState(color));
+    });
+  }, [previewHistoryChange, secondaryThemeColorStateRef]);
+
+  const handleSwapThemeColorsTracked = useCallback(() => {
+    const currentPrimary = themeColorStateRef.current || (isDarkModeRef.current ? DARK_THEME_DEFAULT : LIGHT_THEME_DEFAULT);
+    const currentSecondary = secondaryThemeColorStateRef.current || SECONDARY_THEME_DEFAULT;
+    if (currentPrimary === currentSecondary) return;
+    runThemeColorTransition(() => {
+      previewHistoryChange('themeColorSwap', () => {
+        setThemeColorState(currentSecondary);
+        setSecondaryThemeColorState(currentPrimary);
+      });
+    });
+  }, [isDarkModeRef, previewHistoryChange, secondaryThemeColorStateRef, themeColorStateRef]);
 
   const handleProxyChangeTracked = useCallback((nextProxy: string) => {
     previewHistoryChange('proxy', () => setProxyState(nextProxy));
@@ -4738,31 +4818,38 @@ const [previewScale, setPreviewScale] = useState(1);
     e.preventDefault();
     const startX = e.clientX;
     const startWidth = type === 'subtitle' ? subtitleWidth : settingsWidth;
+    let rafId = 0;
+    let pendingClientX = startX;
 
-    const onMouseMove = (moveEvent: MouseEvent) => {
-      const delta = moveEvent.clientX - startX;
-      
-      // Determine direction based on position
+    const commitWidth = (clientX: number) => {
+      const delta = clientX - startX;
       if (type === 'subtitle') {
-        // Subtitle is ALWAYS on the left
         const newWidth = Math.max(200, Math.min(600, startWidth + delta));
-        setSubtitleWidth(newWidth);
+        setSubtitleWidth((prev) => (prev === newWidth ? prev : newWidth));
+      } else if (settingsPosition === 'left') {
+        const newWidth = Math.max(250, Math.min(600, startWidth + delta));
+        setSettingsWidth((prev) => (prev === newWidth ? prev : newWidth));
       } else {
-        // Settings could be left or right
-        if (settingsPosition === 'left') {
-           // It's on the left, but after Subtitle if both are left
-           // Actually, if settings is left, it's on the left side of the main workspace
-           const newWidth = Math.max(250, Math.min(600, startWidth + delta));
-           setSettingsWidth(newWidth);
-        } else {
-           // Settings on the right
-           const newWidth = Math.max(250, Math.min(600, startWidth - delta));
-           setSettingsWidth(newWidth);
-        }
+        const newWidth = Math.max(250, Math.min(600, startWidth - delta));
+        setSettingsWidth((prev) => (prev === newWidth ? prev : newWidth));
       }
     };
 
+    const onMouseMove = (moveEvent: MouseEvent) => {
+      pendingClientX = moveEvent.clientX;
+      if (rafId) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = 0;
+        commitWidth(pendingClientX);
+      });
+    };
+
     const onMouseUp = () => {
+      if (rafId) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+        commitWidth(pendingClientX);
+      }
       document.removeEventListener('mousemove', onMouseMove);
       document.removeEventListener('mouseup', onMouseUp);
       document.body.style.cursor = 'default';
@@ -4779,15 +4866,31 @@ const [previewScale, setPreviewScale] = useState(1);
     setIsMobileBottomResizeActive(true);
     const startY = e.clientY;
     const startHeight = mobileBottomPanelHeight;
+    let rafId = 0;
+    let pendingClientY = startY;
+
+    const commitHeight = (clientY: number) => {
+      const delta = startY - clientY;
+      const next = Math.max(220, Math.min(560, startHeight + delta));
+      setMobileBottomPanelHeight((prev) => (prev === next ? prev : next));
+    };
 
     const onPointerMove = (moveEvent: PointerEvent) => {
       moveEvent.preventDefault();
-      const delta = startY - moveEvent.clientY;
-      const next = Math.max(220, Math.min(560, startHeight + delta));
-      setMobileBottomPanelHeight(next);
+      pendingClientY = moveEvent.clientY;
+      if (rafId) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = 0;
+        commitHeight(pendingClientY);
+      });
     };
 
     const onPointerUp = () => {
+      if (rafId) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+        commitHeight(pendingClientY);
+      }
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
       window.removeEventListener('pointercancel', onPointerUp);
@@ -8403,6 +8506,7 @@ const [previewScale, setPreviewScale] = useState(1);
                 proxy={proxyState}
                 onThemeColorChange={handleThemeColorChangeTracked}
                 onSecondaryThemeColorChange={handleSecondaryThemeColorChangeTracked}
+                onSwapThemeColors={handleSwapThemeColorsTracked}
                 onAutoSaveProjectChange={handleAutoSaveProjectChangeStable}
                 uiFontScale={uiFontScale}
                 onUiFontScaleChange={handleUiFontScaleChangeStable}
@@ -8624,7 +8728,7 @@ const [previewScale, setPreviewScale] = useState(1);
 
       {/* TOP SECTION: Panels + Workspace */}
       <div className={`flex-1 flex overflow-hidden min-h-0 relative ${canvasBg}`}>
-        <div aria-hidden="true" className="absolute inset-x-0 top-0 h-12" style={{ backgroundColor: uiTheme.toolbarBg }} />
+        <div aria-hidden="true" className="absolute inset-x-0 top-0 h-12 border-b" style={{ backgroundColor: uiTheme.toolbarBg, borderColor: uiTheme.border }} />
         
         {/* LEFT PANELS */}
         <div className="flex h-full shrink-0 z-20 relative min-h-0">
@@ -8679,6 +8783,7 @@ const [previewScale, setPreviewScale] = useState(1);
                 proxy={proxyState}
                 onThemeColorChange={handleThemeColorChangeTracked}
                 onSecondaryThemeColorChange={handleSecondaryThemeColorChangeTracked}
+                onSwapThemeColors={handleSwapThemeColorsTracked}
                 onAutoSaveProjectChange={handleAutoSaveProjectChangeStable}
                     uiFontScale={uiFontScale}
                     onUiFontScaleChange={handleUiFontScaleChangeStable}
@@ -8876,6 +8981,7 @@ const [previewScale, setPreviewScale] = useState(1);
                    proxy={proxyState}
                    onThemeColorChange={handleThemeColorChangeTracked}
                    onSecondaryThemeColorChange={handleSecondaryThemeColorChangeTracked}
+                   onSwapThemeColors={handleSwapThemeColorsTracked}
                     onAutoSaveProjectChange={handleAutoSaveProjectChangeStable}
                     uiFontScale={uiFontScale}
                     onUiFontScaleChange={handleUiFontScaleChangeStable}
@@ -8925,6 +9031,7 @@ const [previewScale, setPreviewScale] = useState(1);
               </button>
               <div 
                 ref={previewFrameRef}
+                data-preview-canvas="true"
                 onContextMenuCapture={handleCopyPreviewToClipboard}
                 onContextMenu={handleCopyPreviewToClipboard}
                 className="relative pointer-events-auto bg-transparent rounded-lg flex flex-col border shrink-0"
@@ -9520,6 +9627,7 @@ const [previewScale, setPreviewScale] = useState(1);
                 proxy={proxyState}
                 onThemeColorChange={handleThemeColorChangeTracked}
                 onSecondaryThemeColorChange={handleSecondaryThemeColorChangeTracked}
+                onSwapThemeColors={handleSwapThemeColorsTracked}
                 onAutoSaveProjectChange={handleAutoSaveProjectChangeStable}
                 uiFontScale={uiFontScale}
                 onUiFontScaleChange={handleUiFontScaleChangeStable}
@@ -9644,6 +9752,7 @@ const [previewScale, setPreviewScale] = useState(1);
             proxy={proxyState}
             onThemeColorChange={handleThemeColorChangeTracked}
             onSecondaryThemeColorChange={handleSecondaryThemeColorChangeTracked}
+            onSwapThemeColors={handleSwapThemeColorsTracked}
             onAutoSaveProjectChange={handleAutoSaveProjectChangeStable}
             uiFontScale={uiFontScale}
             onUiFontScaleChange={handleUiFontScaleChangeStable}

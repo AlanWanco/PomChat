@@ -185,6 +185,10 @@ textarea,
   grid-template-rows: 0fr;
 }
 
+.settings-disclosure > div {
+  contain: style;
+}
+
 [aria-expanded='true'] + .settings-disclosure {
   grid-template-rows: 1fr;
 }
@@ -344,18 +348,53 @@ textarea,
 .subtitle-tools button:hover { background: color-mix(in srgb, currentColor 10%, transparent); }
 .subtitle-tools svg { width: 1rem; height: 1rem; }
 
-::view-transition-old(root), ::view-transition-new(root) {
+html[data-theme-transition='mode']::view-transition-old(root),
+html[data-theme-transition='mode']::view-transition-new(root) {
   animation: none;
   mix-blend-mode: normal;
 }
 
-::view-transition-new(root) {
+html[data-theme-transition='mode']::view-transition-new(root) {
   animation: theme-reveal 420ms cubic-bezier(.22,.68,.18,1);
+}
+
+html[data-theme-transition='color']::view-transition {
+  pointer-events: none;
+}
+
+html[data-theme-transition='color']::view-transition-old(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+html[data-theme-transition='color']::view-transition-new(root) {
+  animation: theme-color-fade 300ms cubic-bezier(0.22, 1, 0.36, 1);
+  mix-blend-mode: normal;
 }
 
 @keyframes theme-reveal {
   from { clip-path: circle(0 at var(--theme-origin)); }
   to { clip-path: circle(var(--theme-radius) at var(--theme-origin)); }
+}
+
+@keyframes theme-color-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html[data-theme-color-fallback='1'] *,
+  html[data-theme-color-fallback='1'] *::before,
+  html[data-theme-color-fallback='1'] *::after {
+    transition-property: color, background-color, border-color, fill, stroke, box-shadow, outline-color !important;
+    transition-duration: 300ms !important;
+    transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1) !important;
+  }
+
+  html[data-theme-color-fallback='1'] [data-preview-canvas],
+  html[data-theme-color-fallback='1'] [data-preview-canvas] * {
+    transition: none !important;
+  }
 }
 
 /* Keep keyboard focus visible on controls that reset utility outlines. */
