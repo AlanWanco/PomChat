@@ -1,12 +1,12 @@
 import { FolderOpen, Plus, Clock, Settings, X, Upload } from 'lucide-react';
 import { useState } from 'react';
 import { translate, type Language } from '../../i18n';
-import { createThemeTokens, getSecondaryTextColor } from '../../theme';
+import { createThemeTokens, getScrollbarColors, getSecondaryTextColor } from '../../theme';
 import pomchatIconWhite from '../../../pomchat-icon-white.svg';
 
 type CSSVarStyle = React.CSSProperties & {
-  ['--pomchat-scrollbar-thumb']?: string;
-  ['--pomchat-scrollbar-thumb-hover']?: string;
+  ['--podchat-scrollbar-thumb']?: string;
+  ['--podchat-scrollbar-thumb-hover']?: string;
 };
 
 interface WelcomeScreenProps {
@@ -28,6 +28,7 @@ export function WelcomeScreen({ onNewProject, onOpenProject, onOpenRecent, onRem
   const t = (key: string) => translate(language, key);
   const uiTheme = createThemeTokens(themeColor, isDarkMode);
   const secondaryTextColor = getSecondaryTextColor(secondaryThemeColor, isDarkMode);
+  const scrollbarColors = getScrollbarColors(secondaryTextColor, isDarkMode);
   const [hoveredCard, setHoveredCard] = useState<'new' | 'open' | null>(null);
   const [hoverLogo, setHoverLogo] = useState(false);
   const [logoShakeKey, setLogoShakeKey] = useState(0);
@@ -39,8 +40,8 @@ export function WelcomeScreen({ onNewProject, onOpenProject, onOpenRecent, onRem
         backgroundColor: isDarkMode ? uiTheme.appBg : uiTheme.panelBg,
         backgroundImage: `linear-gradient(180deg, transparent 0%, transparent 74%, ${secondaryThemeColor}${isDarkMode ? '14' : '0A'} 100%)`,
         color: uiTheme.text,
-        ['--pomchat-scrollbar-thumb']: `${secondaryThemeColor}44`,
-        ['--pomchat-scrollbar-thumb-hover']: `${secondaryThemeColor}66`
+        ['--podchat-scrollbar-thumb']: scrollbarColors.thumb,
+        ['--podchat-scrollbar-thumb-hover']: scrollbarColors.hover
       } as CSSVarStyle}
     >
       {onOpenBiliup && window.electron && (

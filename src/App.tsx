@@ -26,7 +26,7 @@ import { HistoryController, MediaUrlRegistry, usesNativeTextUndo } from './histo
 import { useLiveState } from './hooks/useLiveState';
 import { useAssSubtitle, parseSubtitleSource } from './hooks/useAssSubtitle';
 import { translate, type Language } from './i18n';
-import { createThemeTokens, getSecondaryThemeColor, getSecondaryTextColor, rgba } from './theme';
+import { createThemeTokens, getScrollbarColors, getSecondaryThemeColor, getSecondaryTextColor, rgba } from './theme';
 import { buildFontFaceCss, createFontPresetFamilyName, findMatchingFontPresetId, formatFontFamilyValue, replaceFontPresetFamilyReferences, withCjkFontFallback, type FontPresetMap } from './fontPresets';
 import { Camera, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Redo2, Settings, Undo2, X } from 'lucide-react';
 import { Tooltip } from './components/ui/Tooltip';
@@ -3379,9 +3379,12 @@ function App() {
   // Shared accent for the global focus ring and themed stepper buttons.
   useEffect(() => {
     const root = document.documentElement;
+    const scrollbarColors = getScrollbarColors(secondaryTextColor, isDarkMode);
     root.style.setProperty('--picker-bg', uiTheme.panelBgElevated);
     root.style.setProperty('--picker-border', uiTheme.border);
     root.style.setProperty('--picker-text', uiTheme.text);
+    root.style.setProperty('--podchat-scrollbar-thumb', scrollbarColors.thumb);
+    root.style.setProperty('--podchat-scrollbar-thumb-hover', scrollbarColors.hover);
     const previousAccent = root.style.getPropertyValue('--podchat-accent');
     const previousSpinColor = root.style.getPropertyValue('--pomchat-number-spin-color');
     root.style.setProperty('--podchat-accent', secondaryThemeColor);
@@ -3390,6 +3393,8 @@ function App() {
       root.style.removeProperty('--picker-bg');
       root.style.removeProperty('--picker-border');
       root.style.removeProperty('--picker-text');
+      root.style.removeProperty('--podchat-scrollbar-thumb');
+      root.style.removeProperty('--podchat-scrollbar-thumb-hover');
       if (previousAccent) root.style.setProperty('--podchat-accent', previousAccent);
       else root.style.removeProperty('--podchat-accent');
       if (previousSpinColor) root.style.setProperty('--pomchat-number-spin-color', previousSpinColor);
@@ -8563,11 +8568,7 @@ function App() {
       </SettingsDialogPanel>
     </Dialog>
   );
-  const appStyle = {
-    background: appBackground,
-    '--pomchat-scrollbar-thumb': `${secondaryThemeColor}77`,
-    '--pomchat-scrollbar-thumb-hover': `${secondaryThemeColor}AA`,
-  };
+  const appStyle = { background: appBackground };
   if (!projectPath) {
     return (
       <div className="relative w-full h-[100dvh]" style={{ ...appStyle, color: uiTheme.text }} onDragOver={handleAppDragOver} onDragLeave={handleAppDragLeave} onDrop={handleAppDrop}>
@@ -8874,7 +8875,7 @@ function App() {
                 <Tooltip
                   {...toolbarTooltip}
                   content={showSubtitlePanel ? t('subtitle.collapseTip') : t('subtitle.expand')}
-                  width={180}
+                  width="max-content"
                 >
                   <button
                     onClick={() => {
@@ -8911,7 +8912,7 @@ function App() {
                 {canvasWidth}x{canvasHeight} ({aspectLabel}) @ {config.fps}FPS
               </div>
               {!isMobileWebLayout && (
-                <Tooltip {...toolbarTooltip} content={t('stylePanel.hint')} width={language === 'zh-CN' ? 84 : 120}>
+                <Tooltip {...toolbarTooltip} content={t('stylePanel.hint')} width="max-content">
                   <button
                     onClick={() => {
                       setShowSettings((prev) => {

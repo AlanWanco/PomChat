@@ -10,7 +10,7 @@ import { NumberInput } from './ui/NumberInput';
 import { memo, useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { Plus, Trash2, Copy, Save, Sparkles, GripVertical, FolderOpen, ChevronDown, Wrench } from 'lucide-react';
 import { translate, type Language } from '../i18n';
-import { createThemeTokens, getSecondaryTextColor, rgba } from '../theme';
+import { createThemeTokens, getScrollbarColors, getSecondaryTextColor, rgba } from '../theme';
 import { formatFontFamilyValue } from '../fontPresets';
 import { Tooltip } from './ui/Tooltip';
 import { SpeakerDot } from './SpeakerPicker';
@@ -156,6 +156,7 @@ export const StyleManagerModal = memo(function StyleManagerModal({ isOpen, langu
   const t = (key: string, vars?: Record<string, string | number>) => translate(language, key, vars);
   const uiTheme = createThemeTokens(themeColor, isDarkMode);
   const secondaryTextColor = getSecondaryTextColor(secondaryThemeColor, isDarkMode);
+  const scrollbarColors = getScrollbarColors(secondaryTextColor, isDarkMode);
   const currentProjectIdentity = projectIdentity || projectPath || '';
   const projectIdentityRef = useRef(currentProjectIdentity);
   useLayoutEffect(() => {
@@ -901,7 +902,7 @@ export const StyleManagerModal = memo(function StyleManagerModal({ isOpen, langu
                   <button onClick={handleDelete} disabled={selectedIds.size === 0} className="flex-1 flex items-center justify-center gap-1 px-2 py-1 rounded text-[0.625rem]" style={{ opacity: selectedIds.size > 0 ? 1 : 0.4, backgroundColor: selectedIds.size > 0 ? 'rgba(239,68,68,0.12)' : 'transparent', color: selectedIds.size > 0 ? '#ef4444' : uiTheme.textMuted }}><Trash2 size={12} /> {t('common.delete')}</button>
                   <button onClick={handleDuplicate} disabled={selectedIds.size === 0} className="flex-1 flex items-center justify-center gap-1 px-2 py-1 rounded text-[0.625rem]" style={{ opacity: selectedIds.size > 0 ? 1 : 0.4, backgroundColor: selectedIds.size > 0 ? `${secondaryThemeColor}14` : 'transparent', color: selectedIds.size > 0 ? secondaryTextColor : uiTheme.textMuted }}><Copy size={12} /> {t('common.copy')}</button>
                 </div>
-                <div className="flex-1 overflow-y-auto custom-scrollbar" style={{ '--podchat-scrollbar-thumb': `${secondaryThemeColor}44`, '--podchat-scrollbar-thumb-hover': `${secondaryThemeColor}66` } as React.CSSProperties}>
+                <div className="flex-1 overflow-y-auto custom-scrollbar" style={{ '--podchat-scrollbar-thumb': scrollbarColors.thumb, '--podchat-scrollbar-thumb-hover': scrollbarColors.hover } as React.CSSProperties}>
                   {Object.entries(localSpeakers).filter(([, s]) => s.type !== 'annotation').map(([id, speaker]) => (
                     <div key={id} onClick={() => { setEditingSpeakerId(id); setSelectedIds(new Set([id])); }}
                       onDragOver={(e) => { if (!isExternalFileDrag(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; setDragOverSpeakerId(id); } }}
@@ -969,7 +970,7 @@ export const StyleManagerModal = memo(function StyleManagerModal({ isOpen, langu
                     setPresetsDirty(true);
                   }} disabled={selectedPresetIds.size === 0} className="flex-1 flex items-center justify-center gap-1 px-2 py-1 rounded text-[0.625rem]" style={{ opacity: selectedPresetIds.size > 0 ? 1 : 0.4, backgroundColor: selectedPresetIds.size > 0 ? `${secondaryThemeColor}14` : 'transparent', color: selectedPresetIds.size > 0 ? secondaryTextColor : uiTheme.textMuted }}><Copy size={12} /> {t('common.copy')}</button>
                 </div>
-                <div className="flex-1 overflow-y-auto custom-scrollbar" style={{ '--podchat-scrollbar-thumb': `${secondaryThemeColor}44`, '--podchat-scrollbar-thumb-hover': `${secondaryThemeColor}66` } as React.CSSProperties}>
+                <div className="flex-1 overflow-y-auto custom-scrollbar" style={{ '--podchat-scrollbar-thumb': scrollbarColors.thumb, '--podchat-scrollbar-thumb-hover': scrollbarColors.hover } as React.CSSProperties}>
                   {Object.keys(localPresets).length > 0 ? (
                     Object.entries(localPresets).map(([name, preset]) => (
                       <div key={name} onClick={() => { setEditingPresetName(name); setSelectedPresetIds(new Set([name])); }}
@@ -1025,7 +1026,7 @@ export const StyleManagerModal = memo(function StyleManagerModal({ isOpen, langu
               const annotPresetSelectedCount = annotPresetEntries.filter(([n]) => selectedAnnotPresetIds.has(n)).length;
               return (
               <>
-                <div className="flex-1 overflow-y-auto custom-scrollbar" style={{ '--podchat-scrollbar-thumb': `${secondaryThemeColor}44`, '--podchat-scrollbar-thumb-hover': `${secondaryThemeColor}66` } as React.CSSProperties}>
+                <div className="flex-1 overflow-y-auto custom-scrollbar" style={{ '--podchat-scrollbar-thumb': scrollbarColors.thumb, '--podchat-scrollbar-thumb-hover': scrollbarColors.hover } as React.CSSProperties}>
                   <div className="px-3 py-2 text-[0.625rem] opacity-50 uppercase">{t('style.currentAnnotation')}</div>
                   <div className="flex items-center gap-2 px-3 py-2 cursor-pointer text-xs" onClick={() => setEditingAnnotPresetName(null)}
                     style={{ backgroundColor: `${themeColor}14`, color: uiTheme.text }}>
@@ -1402,7 +1403,7 @@ export const StyleManagerModal = memo(function StyleManagerModal({ isOpen, langu
                   const textShadowFilter = (s?.textShadow !== false && ss > 0) ? `drop-shadow(0 ${Math.round(ss * 0.2)}px ${Math.max(6, ss * 0.55)}px rgba(15, 23, 42, 0.22))` : 'none';
                   const previewMaxWidth = Math.max(40, (s?.maxWidth ?? 720) * PREVIEW_SCALE);
                   return (
-              <div className="flex-1 overflow-y-auto custom-scrollbar" style={{ '--podchat-scrollbar-thumb': `${secondaryThemeColor}44`, '--podchat-scrollbar-thumb-hover': `${secondaryThemeColor}66`, overflowAnchor: 'none' } as React.CSSProperties}>
+              <div className="flex-1 overflow-y-auto custom-scrollbar" style={{ '--podchat-scrollbar-thumb': scrollbarColors.thumb, '--podchat-scrollbar-thumb-hover': scrollbarColors.hover, overflowAnchor: 'none' } as React.CSSProperties}>
                 <div className="sticky top-0 z-10 border-b" style={{ borderColor: uiTheme.border, backgroundColor: uiTheme.cardBg, padding: '12px 16px' }}>
                   <div style={{ display: 'flex', justifyContent: (s?.annotationAlign || 'center') === 'left' ? 'flex-start' : (s?.annotationAlign || 'center') === 'right' ? 'flex-end' : 'center' }}>
                     <div style={{ overflow: 'hidden', isolation: 'isolate', padding: `${py}px ${px}px`, backgroundClip: 'padding-box', backgroundColor: `${bg}${Math.floor(op * 255).toString(16).padStart(2, '0')}`, color: tc, fontFamily, fontSize: `${fz}px`, fontWeight: s?.fontWeight || 'normal', borderRadius: `${br}px`, boxShadow: shadow, filter: textShadowFilter, width: 'fit-content', maxWidth: `${previewMaxWidth}px`, textAlign: (s?.annotationTextAlign || 'center') as React.CSSProperties['textAlign'], lineHeight: 1.35 }}>
@@ -1473,7 +1474,7 @@ export const StyleManagerModal = memo(function StyleManagerModal({ isOpen, langu
                 const textAlign = s?.annotationTextAlign || 'center';
                 
                 return (
-              <div className="flex-1 overflow-y-auto custom-scrollbar" style={{ '--podchat-scrollbar-thumb': `${secondaryThemeColor}44`, '--podchat-scrollbar-thumb-hover': `${secondaryThemeColor}66`, overflowAnchor: 'none' } as React.CSSProperties}>
+              <div className="flex-1 overflow-y-auto custom-scrollbar" style={{ '--podchat-scrollbar-thumb': scrollbarColors.thumb, '--podchat-scrollbar-thumb-hover': scrollbarColors.hover, overflowAnchor: 'none' } as React.CSSProperties}>
                 <div className="sticky top-0 z-10 border-b" style={{ borderColor: uiTheme.border, backgroundColor: uiTheme.cardBg, padding: '12px 16px' }}>
                   <div style={{ display: 'flex', justifyContent: (s?.annotationAlign || 'center') === 'left' ? 'flex-start' : (s?.annotationAlign || 'center') === 'right' ? 'flex-end' : 'center' }}>
                     <div style={{ overflow: 'hidden', isolation: 'isolate', padding: `${py}px ${px}px`, backgroundClip: 'padding-box', backgroundColor: `${bg}${Math.floor(op * 255).toString(16).padStart(2, '0')}`, color: tc, fontFamily, fontSize: `${fz}px`, fontWeight: fw, borderRadius: `${br}px`, boxShadow: shadow, filter: textShadowFilter, width: 'fit-content', maxWidth: `${previewMaxWidth}px`, textAlign: textAlign as React.CSSProperties['textAlign'], lineHeight: 1.35 }}>

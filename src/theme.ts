@@ -128,6 +128,22 @@ export const getSecondaryTextColor = (accent: string, isDarkMode: boolean) => {
   return accent;
 };
 
+// Keep scrollbar thumbs readable on both light and dark surfaces, including
+// pale secondary colors such as yellow and pink.
+export const getScrollbarColors = (accent: string, isDarkMode: boolean) => {
+  if (isDarkMode) {
+    return {
+      thumb: rgba(accent, 0.44),
+      hover: rgba(accent, 0.7),
+    };
+  }
+  const visibleAccent = mix(accent, '#111827', 0.55);
+  return {
+    thumb: rgba(visibleAccent, 0.72),
+    hover: rgba(visibleAccent, 0.9),
+  };
+};
+
 const themeTokensCache = new Map<string, ThemeTokens>();
 const MAX_THEME_TOKENS_CACHE = 32;
 

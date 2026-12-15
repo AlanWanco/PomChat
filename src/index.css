@@ -31,11 +31,11 @@ textarea,
   background: transparent;
 }
 .custom-scrollbar::-webkit-scrollbar-thumb {
-  background: var(--podchat-scrollbar-thumb, rgba(255, 255, 255, 0.22));
+  background: var(--podchat-scrollbar-thumb, rgba(120, 125, 135, 0.52));
   border-radius: 10px;
 }
 .custom-scrollbar::-webkit-scrollbar-thumb:hover {
-  background: var(--podchat-scrollbar-thumb-hover, rgba(255, 255, 255, 0.36));
+  background: var(--podchat-scrollbar-thumb-hover, rgba(120, 125, 135, 0.76));
 }
 
 /* Fallback for global scrollbars including shadow roots if possible */
@@ -48,11 +48,11 @@ textarea,
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: var(--podchat-scrollbar-thumb, rgba(150, 150, 150, 0.42));
+  background: var(--podchat-scrollbar-thumb, rgba(120, 125, 135, 0.52));
   border-radius: 10px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: var(--podchat-scrollbar-thumb-hover, rgba(150, 150, 150, 0.62));
+  background: var(--podchat-scrollbar-thumb-hover, rgba(120, 125, 135, 0.76));
 }
 
 @theme {

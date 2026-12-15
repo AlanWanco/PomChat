@@ -25,7 +25,7 @@ import {
   type BiliupTemplate,
 } from '../biliup';
 import { translate, type Language } from '../i18n';
-import { createThemeTokens, getSecondaryTextColor } from '../theme';
+import { createThemeTokens, getScrollbarColors, getSecondaryTextColor } from '../theme';
 import { Tooltip } from './ui/Tooltip';
 import { unwrapBiliup, useBiliupActions, useBiliupFlowState, useBiliupProgress, type BiliupFlowState } from './BiliupContext';
 import { captureTextInsertion, insertTextUndoably } from '../utils/undoableTextInput';
@@ -469,6 +469,7 @@ export const BiliupModal = memo(function BiliupModal({ language, isDarkMode, the
   const t = useCallback((key: string, vars?: Record<string, string | number>) => translate(language, key, vars), [language]);
   const theme = createThemeTokens(themeColor, isDarkMode);
   const secondaryTextColor = getSecondaryTextColor(secondaryThemeColor, isDarkMode);
+  const scrollbarColors = getScrollbarColors(secondaryTextColor, isDarkMode);
   const [draft, setDraft] = useState<BiliupTemplate>(() => ({ ...(preferences.templates.find((item) => item.id === preferences.selectedTemplateId) || newBiliupTemplate()) }));
   const [draftBaseline, setDraftBaseline] = useState(() => JSON.stringify(draft));
   const [pendingDraftAction, setPendingDraftAction] = useState<(() => void) | null>(null);
@@ -783,7 +784,7 @@ export const BiliupModal = memo(function BiliupModal({ language, isDarkMode, the
     <section className="flex w-full max-w-3xl max-h-[92vh] flex-col overflow-hidden rounded-[28px] border shadow-2xl"
       style={{ background: `linear-gradient(180deg, ${theme.panelBgElevated} 0%, ${theme.panelBg} 68%, ${secondaryThemeColor}${isDarkMode ? '12' : '08'} 100%)`, borderColor: `${secondaryThemeColor}33`, color: theme.text }}>
       <header className="flex flex-none items-start justify-between gap-4 border-b px-6 py-5" style={{ borderColor: theme.border, backgroundColor: isDarkMode ? `${themeColor}10` : `${themeColor}06` }}><div><div className="mb-2 inline-flex items-center gap-2 rounded-full px-3 py-1 text-xs font-medium" style={{ backgroundColor: `${secondaryThemeColor}14`, color: secondaryTextColor, border: `1px solid ${secondaryThemeColor}24` }}><Upload size={14} aria-hidden="true" />biliup</div><h2 className="text-xl font-semibold" style={{ color: theme.text }}>{t('biliup.settings')}</h2><button type="button" className="mt-1 block max-w-full truncate text-left text-xs underline decoration-current/40 underline-offset-2 transition-opacity hover:opacity-80" style={{ color: secondaryTextColor }} onClick={() => { if (window.electron) void window.electron.openExternal(BILIUP_PROJECT_URL); }}>{BILIUP_PROJECT_URL}</button></div><button type="button" className="rounded-full p-2 transition-colors" style={{ backgroundColor: isDarkMode ? `${themeColor}16` : `${themeColor}08`, color: theme.textMuted }} aria-label={t('settings.close')} onClick={requestClose}><X size={16} /></button></header>
-      <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto" style={{ '--podchat-scrollbar-thumb': `${secondaryThemeColor}66`, '--podchat-scrollbar-thumb-hover': `${secondaryThemeColor}99` } as React.CSSProperties}>
+      <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto" style={{ '--podchat-scrollbar-thumb': scrollbarColors.thumb, '--podchat-scrollbar-thumb-hover': scrollbarColors.hover } as React.CSSProperties}>
         <div className="space-y-5 p-6 sm:p-8">
         {hasError && <div ref={errorNoticeRef}><BiliupErrorNotice language={language} isDarkMode={isDarkMode} error={biliup.error} state={state} /></div>}
         <BiliupDirectorySettings language={language} isDarkMode={isDarkMode} themeColor={themeColor} secondaryThemeColor={secondaryThemeColor} hideError />

@@ -1,6 +1,6 @@
 import type { CSSProperties, HTMLAttributes, ReactNode } from 'react';
 import { X } from 'lucide-react';
-import { getSecondaryTextColor } from '../../theme';
+import { getScrollbarColors, getSecondaryTextColor } from '../../theme';
 
 type Props = HTMLAttributes<HTMLDivElement> & {
   theme: { panelBgElevated: string; panelBg: string; border: string; text: string; textMuted: string };
@@ -18,9 +18,10 @@ export function SettingsDialogPanel({
   theme, themeColor, secondaryThemeColor: accent, isDarkMode, badge, title, description,
   closeLabel, onClose, children, className = '', style, ...props
 }: Props) {
+  const scrollbarColors = getScrollbarColors(getSecondaryTextColor(accent, isDarkMode), isDarkMode);
   const panelStyle: CSSProperties & Record<`--${string}`, string> = {
-    '--podchat-scrollbar-thumb': `${accent}44`,
-    '--podchat-scrollbar-thumb-hover': `${accent}66`,
+    '--podchat-scrollbar-thumb': scrollbarColors.thumb,
+    '--podchat-scrollbar-thumb-hover': scrollbarColors.hover,
     backgroundColor: theme.panelBg,
     backgroundImage: `linear-gradient(180deg, ${theme.panelBgElevated} 0%, ${theme.panelBg} 68%, ${accent}${isDarkMode ? '12' : '08'} 100%)`,
     borderColor: `${accent}33`, color: theme.text, ...style,

@@ -88,8 +88,8 @@ const applyWaveformShadowStyles = (container: HTMLDivElement | null, accent: str
   scrollbarStyle.textContent = `
     ::-webkit-scrollbar { height: 6px; }
     ::-webkit-scrollbar-track { background: transparent; }
-    ::-webkit-scrollbar-thumb { background: ${rgba(accent, 0.45)}; border-radius: 10px; }
-    ::-webkit-scrollbar-thumb:hover { background: ${rgba(accent, 0.65)}; }
+    ::-webkit-scrollbar-thumb { background: var(--podchat-scrollbar-thumb, ${rgba(accent, 0.45)}); border-radius: 10px; }
+    ::-webkit-scrollbar-thumb:hover { background: var(--podchat-scrollbar-thumb-hover, ${rgba(accent, 0.65)}); }
   `;
 
   let regionStyle = host.shadowRoot.querySelector('#ws-region-style') as HTMLStyleElement | null;
@@ -1458,7 +1458,7 @@ export const PlayerControls = memo(function PlayerControls({
                       left: `${waveformHoverPreview.x}px`,
                       width: '1px',
                       transform: 'translateX(-50%)',
-                      backgroundColor: isDarkMode ? 'rgba(255,255,255,0.92)' : 'rgba(255,255,255,0.96)',
+                      backgroundColor: isDarkMode ? 'rgba(255,255,255,0.92)' : rgba(uiTheme.text, 0.75),
                       boxShadow: isDarkMode ? '0 0 0 1px rgba(255,255,255,0.12)' : '0 0 0 1px rgba(17,24,39,0.08)',
                       pointerEvents: 'none',
                     }}
@@ -1473,10 +1473,10 @@ export const PlayerControls = memo(function PlayerControls({
                   left: `${fixedPlayheadX}px`,
                   width: '1px',
                   transform: 'translateX(-50%)',
-                  backgroundColor: isDarkMode ? 'rgba(255,255,255,0.96)' : 'rgba(255,255,255,0.98)',
+                  backgroundColor: isDarkMode ? 'rgba(255,255,255,0.96)' : uiTheme.text,
                   boxShadow: isDarkMode
                     ? '0 0 0 1px rgba(255,255,255,0.12), 0 0 14px rgba(255,255,255,0.18)'
-                    : '0 0 0 1px rgba(17,24,39,0.06), 0 0 12px rgba(255,255,255,0.38)',
+                    : '0 0 0 1px rgba(17,24,39,0.18), 0 0 6px rgba(17,24,39,0.15)',
                 }}
               />
             )}
