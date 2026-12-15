@@ -494,7 +494,7 @@ const messages: Record<Language, Record<string, TranslationValue>> = {
     'project.topLimit.title': '控制聊天流区域距离画面顶部的留白（不是气泡内边距）',
     'project.topLimit.help': '值越大，气泡整体越靠下；值越小，消息能更靠近画面顶部。',
     'project.topFade': '顶部渐隐',
-    'project.topFadeHeight': '渐变高度',
+    'project.topFadeHeight': '渐隐高度',
     'project.topFade.help': '让靠近聊天顶部的气泡逐渐变透明，用于更柔和地消失。',
     'project.bottomPosition': '底部气泡位置',
     'project.bottomPosition.title': '新气泡出现的高度范围，越大越靠上',

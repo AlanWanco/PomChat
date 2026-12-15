@@ -2194,7 +2194,7 @@ function App() {
   const isMobileWebLayout = !window.electron && shouldHideSidePanels;
   const aspectRatio = `${canvasWidth} / ${canvasHeight}`;
   const aspectLabel = `${canvasWidth}:${canvasHeight}`;
-const [previewScale, setPreviewScale] = useState(1);
+  const [previewScale, setPreviewScale] = useState(1);
   const [previewFrameOverlayOffset, setPreviewFrameOverlayOffset] = useState({ left: 0, top: 0 });
   const previewVisualMetricsRef = useRef<{ centerX: number; centerY: number; scale: number } | null>(null);
   const prevSidebarToggleRef = useRef({ showSubtitlePanel, showSettings });
@@ -2232,28 +2232,16 @@ const [previewScale, setPreviewScale] = useState(1);
     const areaEl = previewAreaRef.current;
     if (!areaEl) return;
 
-    let rafId = 0;
-    const scheduleSync = () => {
-      if (rafId) return;
-      rafId = window.requestAnimationFrame(() => {
-        rafId = 0;
-        const metrics = syncPreviewLayoutMetrics();
-        if (metrics) previewVisualMetricsRef.current = metrics;
-      });
+    const sync = () => {
+      const metrics = syncPreviewLayoutMetrics();
+      if (metrics) previewVisualMetricsRef.current = metrics;
     };
 
-    const initial = syncPreviewLayoutMetrics();
-    if (initial) previewVisualMetricsRef.current = initial;
-    scheduleSync();
-
-    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(scheduleSync) : null;
-    observer?.observe(areaEl);
-    window.addEventListener('resize', scheduleSync);
-
+    sync();
+    const observer = new ResizeObserver(sync);
+    observer.observe(areaEl);
     return () => {
-      if (rafId) window.cancelAnimationFrame(rafId);
-      observer?.disconnect();
-      window.removeEventListener('resize', scheduleSync);
+      observer.disconnect();
     };
   }, [syncPreviewLayoutMetrics, projectPath, config.projectId, shouldHideSidePanels, isMobileWebLayout, isMobileBottomPanelExpanded, isMobileBottomPanelCollapsed]);
 
@@ -3391,17 +3379,23 @@ const [previewScale, setPreviewScale] = useState(1);
   // Shared accent for the global focus ring and themed stepper buttons.
   useEffect(() => {
     const root = document.documentElement;
+    root.style.setProperty('--picker-bg', uiTheme.panelBgElevated);
+    root.style.setProperty('--picker-border', uiTheme.border);
+    root.style.setProperty('--picker-text', uiTheme.text);
     const previousAccent = root.style.getPropertyValue('--podchat-accent');
     const previousSpinColor = root.style.getPropertyValue('--pomchat-number-spin-color');
     root.style.setProperty('--podchat-accent', secondaryThemeColor);
     root.style.setProperty('--pomchat-number-spin-color', secondaryTextColor);
     return () => {
+      root.style.removeProperty('--picker-bg');
+      root.style.removeProperty('--picker-border');
+      root.style.removeProperty('--picker-text');
       if (previousAccent) root.style.setProperty('--podchat-accent', previousAccent);
       else root.style.removeProperty('--podchat-accent');
       if (previousSpinColor) root.style.setProperty('--pomchat-number-spin-color', previousSpinColor);
       else root.style.removeProperty('--pomchat-number-spin-color');
     };
-  }, [secondaryThemeColor, secondaryTextColor]);
+  }, [secondaryThemeColor, secondaryTextColor, uiTheme]);
 
   useEffect(() => {
     if (!window.electron || !hasHydratedElectronConfigRef.current) return;
@@ -9047,7 +9041,7 @@ const [previewScale, setPreviewScale] = useState(1);
           )}
 
           <div ref={previewAreaRef} className={`flex-1 min-w-0 min-h-0 relative z-35 ${isMobileWebLayout ? 'p-1' : 'p-8'} overflow-hidden`}>
-            <div className="relative flex h-full w-full items-center justify-center">
+            <div className="preview-fit relative flex h-full w-full items-center justify-center">
               <button
                 type="button"
                 onClick={handleCopyPreviewToClipboard}
@@ -9071,9 +9065,11 @@ const [previewScale, setPreviewScale] = useState(1);
                   isolation: 'isolate',
                   // Keep the editor shadow in screen pixels as the video scales to fit.
                   boxShadow: `0 ${2 / previewScale}px ${5 / previewScale}px rgb(0 0 0 / 20%), 0 ${6 / previewScale}px ${20 / previewScale}px ${workspaceShadow}`,
-                  transform: `scale(${previewScale})`,
+                  '--canvas-width': `${canvasWidth}px`,
+                  '--canvas-height': `${canvasHeight}px`,
+                  transform: `scale(var(--canvas-fit, ${previewScale}))`,
                   transformOrigin: 'center center',
-                }}
+                } as React.CSSProperties}
               >
               <div className="absolute inset-0 overflow-hidden rounded-lg" style={{ WebkitFontSmoothing: 'antialiased' }}>
               {previewFontFaceCss ? <style>{previewFontFaceCss}</style> : null}

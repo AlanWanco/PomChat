@@ -249,7 +249,10 @@ export async function runUiInteractionTests() {
       assert(uploadDialog?.querySelector('[data-testid="biliup-error"]')?.textContent?.includes(failed.errorDetail!), 'Opening a failed upload must show its error inside the dialog');
       click(uploadDialog.querySelector<HTMLButtonElement>('button[aria-label="'+translate('zh-CN', 'settings.close')+'"]')!);
       await settle();
-      assert(!document.querySelector('[aria-label="'+translate('zh-CN', 'biliup.settings')+'"]'), 'The failed upload dialog can close');
+      assert(!uploadDialog.isConnected || uploadDialog.hasAttribute('inert'), 'The closing upload dialog cannot intercept input');
+      await Promise.all(uploadDialog.getAnimations().map(animation => animation.finished));
+      await settle();
+      assert(!uploadDialog.isConnected, 'The failed upload dialog is removed after closing');
       assert(document.querySelector('[data-testid="biliup-error"]')?.textContent?.includes(failed.errorDetail!), 'Closing the upload dialog must retain the error in the export panel');
       await emitBiliupState({ ...idleBiliupState, kind: 'upload', busy: true, phase: 'starting' });
       assert(!document.querySelector('[data-testid="biliup-error"]'), 'A new upload must clear the previous task error');

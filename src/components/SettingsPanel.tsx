@@ -1569,7 +1569,7 @@ export const SettingsPanel = memo(function SettingsPanel({
       )}
 
       {activeTab === 'global' && (
-        <nav aria-label={t('globalSettings.title')} className="flex shrink-0 gap-1 border-b p-2 sm:absolute sm:inset-y-0 sm:left-0 sm:w-48 sm:flex-col sm:border-b-0 sm:border-r sm:p-3" style={{ borderColor: uiTheme.border }}>
+        <nav aria-label={t('globalSettings.title')} className="global-settings-nav grid grid-cols-3 shrink-0 gap-1 border-b p-2 sm:absolute sm:inset-y-0 sm:left-0 sm:w-48 sm:grid-cols-1 sm:content-start sm:border-b-0 sm:border-r sm:p-3" style={{ borderColor: uiTheme.border, '--page-highlight': `${secondaryThemeColor}18` } as React.CSSProperties}>
           {[
             { id: 'appearance', label: t('globalSettings.appearance'), icon: Palette },
             { id: 'project', label: t('tab.project'), icon: FolderOpen },
@@ -1577,8 +1577,8 @@ export const SettingsPanel = memo(function SettingsPanel({
           ].map(({ id, label, icon: Icon }) => (
             <button type="button" key={id} aria-pressed={globalPage === id}
               onClick={() => { setGlobalPage(id); scrollContainerRef.current?.scrollTo({ top: 0 }); }}
-              className="flex flex-1 items-center justify-center gap-2 rounded-lg px-2 py-2.5 text-sm font-medium hover:opacity-80 sm:flex-none sm:justify-start sm:px-3"
-              style={globalPage === id ? { backgroundColor: `${secondaryThemeColor}18`, color: secondaryTextColor } : { color: uiTheme.text }}>
+              className="relative flex min-w-0 items-center justify-center gap-2 rounded-lg px-2 py-2.5 text-sm font-medium first-of-type:col-start-1 first-of-type:row-start-1 sm:justify-start sm:px-3"
+              style={{ color: globalPage === id ? secondaryTextColor : uiTheme.text }}>
               <Icon size={16} className="hidden sm:block" />{label}
             </button>
           ))}
@@ -1592,7 +1592,7 @@ export const SettingsPanel = memo(function SettingsPanel({
              <button type="button" onClick={() => addBackgroundSlide('image')} data-testid="add-image-asset" title={t('project.addImageAsset')} className="flex min-w-0 items-center justify-center gap-1.5 overflow-hidden whitespace-nowrap px-2 py-2 rounded-lg border text-xs font-medium transition-[background-color,border-color,color,box-shadow,opacity] duration-300" style={{ borderColor: uiTheme.border, backgroundColor: uiTheme.panelBgSubtle, color: secondaryTextColor, boxShadow: `0 0 12px ${themeColor}44` }} onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = `${secondaryThemeColor}14`; e.currentTarget.style.boxShadow = `0 0 20px ${themeColor}66, 0 0 40px ${themeColor}22`; }} onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = uiTheme.panelBgSubtle; e.currentTarget.style.boxShadow = `0 0 12px ${themeColor}44`; }}>
               <ImageIcon size={16} className="shrink-0" /> <span className="truncate">{t('project.addImageAsset')}</span>
             </button>
-            <button type="button" onClick={() => addBackgroundSlide('text')} data-testid="add-text-asset" title={t('project.addTextAsset')} className="flex min-w-0 items-center justify-center gap-1.5 overflow-hidden whitespace-nowrap px-2 py-2 rounded-lg border text-xs font-medium transition-[background-color,border-color,color,box-shadow,opacity] duration-300" style={{ borderColor: uiTheme.border, backgroundColor: uiTheme.panelBgSubtle, color: themeColor, boxShadow: `0 0 12px ${secondaryThemeColor}44` }} onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = `${themeColor}14`; e.currentTarget.style.boxShadow = `0 0 20px ${secondaryThemeColor}66, 0 0 40px ${secondaryThemeColor}22`; }} onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = uiTheme.panelBgSubtle; e.currentTarget.style.boxShadow = `0 0 12px ${secondaryThemeColor}44`; }}>
+            <button type="button" onClick={() => addBackgroundSlide('text')} data-testid="add-text-asset" title={t('project.addTextAsset')} className="flex min-w-0 items-center justify-center gap-1.5 overflow-hidden whitespace-nowrap px-2 py-2 rounded-lg border text-xs font-medium transition-[background-color,border-color,color,box-shadow,opacity] duration-300" style={{ borderColor: uiTheme.border, backgroundColor: uiTheme.panelBgSubtle, color: isDarkMode ? getSecondaryTextColor(themeColor, isDarkMode) : themeColor, boxShadow: `0 0 12px ${secondaryThemeColor}44` }} onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = `${themeColor}14`; e.currentTarget.style.boxShadow = `0 0 20px ${secondaryThemeColor}66, 0 0 40px ${secondaryThemeColor}22`; }} onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = uiTheme.panelBgSubtle; e.currentTarget.style.boxShadow = `0 0 12px ${secondaryThemeColor}44`; }}>
               <Type size={16} className="shrink-0" /> <span className="truncate">{t('project.addTextAsset')}</span>
             </button>
             <button type="button" onClick={() => addBackgroundSlide('audio-viz')} data-testid="add-audio-viz" title={t('project.addAudioVizAsset')} className="flex min-w-0 items-center justify-center gap-1.5 overflow-hidden whitespace-nowrap px-2 py-2 rounded-lg border text-xs font-medium transition-[background-color,border-color,color,box-shadow,opacity] duration-300" style={{ borderColor: uiTheme.border, backgroundColor: uiTheme.panelBgSubtle, color: secondaryTextColor, boxShadow: `0 0 12px ${themeColor}44` }} onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = `${secondaryThemeColor}14`; e.currentTarget.style.boxShadow = `0 0 20px ${themeColor}66, 0 0 40px ${themeColor}22`; }} onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = uiTheme.panelBgSubtle; e.currentTarget.style.boxShadow = `0 0 12px ${themeColor}44`; }}>

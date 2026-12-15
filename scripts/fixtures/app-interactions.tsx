@@ -51,6 +51,8 @@ export async function runAppInteractionTests() {
       assert(visible().includes(t('biliup.directory')) && !visible().includes(t('global.autoSaveProject')), 'biliup has its own page');
       click(dialog!.querySelector<HTMLButtonElement>(`button[aria-label="${t('common.close')}"]`)!);
       await settle();
+      await Promise.all(dialog!.getAnimations().map(animation => animation.finished));
+      await settle();
       assert(!dialog?.isConnected, 'Global settings close');
     };
     await checkSettings(button(t('menu.settings')));

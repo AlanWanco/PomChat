@@ -13,13 +13,21 @@
   <img src="https://img.shields.io/badge/WaveSurfer.js-0EA5E9?style=flat-square&logoColor=white" alt="WaveSurfer.js" />
 </p>
 
-PomChat Studio is a desktop-first chat video editor for turning local audio, ASS subtitles, and speaker styling into chat-style dialogue videos.
+PomChat Studio turns podcasts, radio shows, and conversations into chat videos. Import audio and ASS, SRT, or LRC subtitles, assign avatars and bubble styles to speakers, then preview the conversation in sync with the audio. Export a video or save selected bubbles as one image.
 
-It is not meant to be a general-purpose video editor. Instead, it focuses on a specific workflow: import audio and subtitles, assign speakers, tune bubble and layout styles, preview the result in real time, and export a finished chat-style video.
+[Download the desktop app](https://github.com/AlanWanco/PomChat/releases/latest) · [Online demo](https://alanwanco.github.io/PomChat/) · [简体中文](./README.md)
 
-[Chinese README](https://github.com/AlanWanco/PomChat/blob/main/README.md)
+## Download and Install
 
-[Online Demo](https://alanwanco.github.io/PomChat/)
+Open **Assets** on [GitHub Releases](https://github.com/AlanWanco/PomChat/releases) and choose the file for your system and processor. The web app supports importing, editing, and previewing projects. Use the desktop app to export video.
+
+| System | Processor | Download |
+| --- | --- | --- |
+| Windows | x64 or ARM64 | `.exe` installer or portable `.zip` |
+| macOS | Apple silicon (ARM64) | Open the `.dmg` or extract the `.zip`, then drag the app to Applications |
+| Linux | x64 (x86_64) or ARM64 | `.AppImage` or `.tar.gz` |
+
+The macOS builds of [v0.7.1](https://github.com/AlanWanco/PomChat/releases/tag/v0.7.1) are ad hoc signed and have not been notarized by Apple. Opening **About PomChat** in the desktop app checks for updates automatically.
 
 ## What It Is Good For
 
@@ -34,8 +42,7 @@ If you already have audio and subtitles, PomChat Studio is designed to handle th
 
 ## Core Capabilities
 
-- Import local audio and ASS subtitle files
-- Support importing `ASS / SRT / LRC` subtitle files
+- Import audio from a local file or URL and load ASS, SRT, or LRC subtitles
 - Detect ASS Name/Style on import, with optional style-to-bubble mapping (outline color -> bubble color, shadow/back color -> border color, primary color -> text color, Outline -> border width), including font name import/preview and select-all/select-none controls
 - Edit subtitle text, start and end time, and speaker assignment; subtitle panel includes a lightweight compact mode (read-only with auto-follow for large subtitle sets)
 - Configure avatars, names, bubble colors, fonts, borders, shadows, and animation
@@ -62,7 +69,9 @@ If you already have audio and subtitles, PomChat Studio is designed to handle th
 - Edit subtitle text directly
 - Adjust subtitle start and end time
 - Reassign a subtitle line to a different speaker
-- Keep an ASS-based workflow for existing subtitle assets
+- Open search or multi-select from the bottom of the subtitle list. **Shift-click** to select a range, or use **Select speaker** to select one speaker’s lines. Reassign, show, hide, or delete the selection in bulk
+- Click **Bubble snapshot**, select up to 100 subtitles, then click it again to preview the image. Click again with no selection to exit multi-select
+- Right-click a subtitle and choose **Clear previous bubbles here** to clear earlier bubbles 0.5 seconds before its entrance animation starts. With animations off, the bubbles clear 0.5 seconds before the subtitle starts
 
 ### 2. Speaker and Bubble Styling
 
@@ -77,9 +86,15 @@ If you already have audio and subtitles, PomChat Studio is designed to handle th
 - Support both landscape and portrait canvas sizes
 - Adjust global scale, avatar size, and speaker name size
 - Tune chat area padding and annotation positions
-- Preview the layout with audio-driven timing
-- Preview and export now try to share the same chat rendering logic to reduce styling mismatches
-- Inserted image / text layers now try to share the same transform and layering logic between preview and export to reduce positional drift
+- Preview the conversation in sync with the audio. Use Undo and Redo in the preview toolbar to compare edits
+- Drag the handle below the asset list to resize it, or double-click to reset its height. Drag either end of an asset on the timeline to adjust its start or end time
+- Preview and export share the same bubble and asset layout logic and use the same audio analysis data for visualizations
+
+**Reuse assets across projects (desktop)**
+
+1. In **Assets**, select an image, text layer, or audio visualization. Turn on **Use as template asset** and save the project. A template icon appears next to the asset name.
+2. Open the destination project, choose **File → Import Settings from Project**, and open the project you just saved.
+3. Select the assets you want to reuse and confirm the import.
 
 ### 4. biliup Submissions
 
@@ -87,7 +102,7 @@ If you already have audio and subtitles, PomChat Studio is designed to handle th
 - Each account uses one biliup directory; switching accounts switches to that directory's `cookies.json`
 - QR login is supported; SMS login accepts the country code, phone number, and verification code in the window. Use QR login if Bilibili requests a slider CAPTCHA
 - Local templates cover biliup title, tags, category, repost source, description, cover, route, concurrency, and related options; scheduled time uses a date-time picker and is limited to 4 hours through 15 days from now
-- Auto-upload can be enabled in the export window only after a valid template has been saved; upload starts after a successful video export
+- Save a valid submission template, then turn on **Enable biliup** under **Auto Upload** in the export window. Upload starts after a successful video export
 - biliup runs in the selected account directory and reads its Cookie file; credentials are not stored in project files or upload logs
 - Upload output is captured through a pseudo-terminal for byte-based progress; titles longer than 80 characters are truncated
 
@@ -96,14 +111,14 @@ If you already have audio and subtitles, PomChat Studio is designed to handle th
 - Scrub audio, loop playback, and remember playback position
 - Set export range quickly
 - Generate output filenames with templates
-- Export the final chat video to a local folder
+- Export a standard MP4 or a transparent MOV or WebM for compositing
 
 ## Typical Workflow
 
 1. Open the app
 2. Create a new project or open an existing one
-3. Import an audio file
-4. Import an ASS subtitle file
+3. Import an audio file or enter an audio URL
+4. Import an ASS, SRT, or LRC subtitle file
 5. Check subtitle timing and speaker assignments
 6. Adjust speaker avatars, bubble styles, fonts, and layout
 7. Review everything in the live preview
@@ -127,19 +142,19 @@ PomChat Studio uses two kinds of data:
 
 The local config directory is currently:
 
-- Windows: `%USERPROFILE%\\.config\\pomchat`
+- Windows: `%USERPROFILE%\.config\pomchat`
 - Linux: `~/.config/pomchat`
 - macOS: `~/.config/pomchat`
 
 ASS auto-backup directory (desktop) is currently:
 
-- Windows: `%USERPROFILE%\\.config\\pomchat\\backup`
+- Windows: `%USERPROFILE%\.config\pomchat\backup`
 - Linux: `~/.config/pomchat/backup`
 - macOS: `~/.config/pomchat/backup`
 
 This means local preferences can differ per machine, while project files can still be saved and shared separately.
 
-## Getting Started
+## Run from Source
 
 ### Install dependencies
 
@@ -177,14 +192,13 @@ Packaged files are written to:
 
 ## Export Performance Notes
 
-Export is currently still mainly CPU-based, and GPU-accelerated export has not been adapted yet.
+Starting with v0.7.1, PomChat automatically reuses unchanged frames when exporting standard MP4 videos. For example, during a pause between lines, PomChat can hold the last frame until something moves. The output frame rate and subtitle timing stay the same.
 
-As a rough reference on a `Mac mini M4` without GPU acceleration:
+- **Chat videos with static backgrounds** generally benefit most. PomChat still renders each frame during bubble animations and asset transitions.
+- **Video backgrounds, animated GIFs, and continuous audio visualizations** leave fewer frames to reuse. Transparent MOV and WebM exports still render every frame.
+- **Hardware acceleration** defaults to automatic selection. PomChat can use VideoToolbox on macOS or NVIDIA NVENC on supported Windows and Linux systems. The actual encoder depends on hardware and drivers. Even a hardware encoder has to wait for the browser to produce each frame.
 
-- `30 FPS`: around `0.6x`
-- `60 FPS`: around `1x`
-
-Actual speed still depends on subtitle density, background assets, animation usage, resolution, disk speed, and current system load.
+To compare export modes, choose a short section with representative animations and assets. Keep the resolution, frame rate, and quality the same for each run.
 
 ## GitHub Actions
 
@@ -240,33 +254,7 @@ On Windows, the workflow produces both:
 - If the app name or local config directory changes, old local preferences are not migrated automatically
 - Some exported videos may show slight 1-2 pixel jitter on certain elements, likely caused by sub-pixel layout values and per-frame rounding during rendering
 
-## Release Notes
-
-### v0.1.6-beta2
-
-- Added media background support: image / GIF / video backgrounds now work with aligned preview/export behavior
-- Added background fit and alignment controls: Cover / Contain / Fill plus 9-position alignment
-- Added drag-and-drop background video audio detection with one-click option to adopt it as project audio
-- Export now aligns background video playback to export start timestamps and loops consistently
-- Added global bubble max-width control (default 70%, minimum 25%)
-- Fixed export range start being reset when audio is reloaded
-- Reduced residual bubble jitter and improved export error-copy ergonomics
-
-### v0.1.5
-
-- Added ASS font-name import and font preview column in style import, plus select-all/select-none controls
-- Added subtitle list compact mode toggle (lightweight read-only view with playback auto-follow) for large subtitle projects
-- Added batch speaker reassignment flow before deleting speakers, restricting targets to non-annotation speakers
-- Added independent annotation animation style and font-weight controls, aligned between preview and export
-- Updated ASS workflow behavior: stop writing back to source ASS on edit/import, and move automatic backups to runtime `backup` directory
-- Fixed annotation speaker assignment being unintentionally reverted after style-only changes, and restored default annotation speaker in new projects
-
-### v0.1.5-beta.1
-
-- Fixed Windows local file path compatibility: audio, images, and other local assets now correctly handle `#`, `?`, `%`, spaces, and non-ASCII characters in paths
-- Fixed Electron export dependency downloads: the Remotion browser is now bundled during packaging so first export no longer blocks on downloading under weak network conditions
-- Fixed preview/export chat drift in long conversations: export ranges now reset correctly on project switches, and the chat stack keeps a stable bottom-anchored follow behavior
-- Fixed waveform-to-timeline mismatch: default waveform zoom is now calibrated from the real audio duration so the waveform length better matches the actual track
+## FAQ
 
 ### Q. Why is an asset missing from a transparent (mov-alpha / webm-alpha) export?
 
@@ -274,17 +262,12 @@ A. Transparent exports are background-free by design: the background image is dr
 
 ## Todo
 
-- [ ] Add GPU-accelerated export support, such as hardware encoder paths like macOS `VideoToolbox`
-- [ ] Add information text blocks that can be placed at the top, left, right, or bottom for program title, update time, and similar context
-- [ ] Add support for inserting a single image either inside the message flow or as a freely positioned element
-- [ ] Add standalone animation support for inserted images for supplemental, transition, or emphasis use cases
-- [ ] Add rotating background image support, allowing multiple backgrounds to switch or crossfade over time
-- [x] Add an audio visualization asset (scrolling energy / bouncing spectrum) that follows the project audio and participates in asset layers, timing, and video export
-- [ ] Add undo/redo support (subtitle edits, style changes, and layout adjustments)
-- [x] Support importing ASS styles into speaker/bubble styles (including color, opacity, and border width)
-- [x] Add a GitHub Pages version with basic subtitle and audio import preview capabilities
-- [x] Add basic mobile portrait-oriented layout support for the static web version with a collapsible bottom panel
-- [ ] Add an update-checking feature
+- [x] Reuse images, text layers, and audio visualizations across projects with template assets
+- [ ] Save audio visualization color palettes as separate presets
+- [x] Add hardware encoding, undo and redo, and update checks
+- [x] Support animated images, text layers, rotating backgrounds, and audio visualizations
+- [x] Import ASS styles as speaker presets and support SRT and LRC subtitles
+- [x] Provide a mobile-friendly web preview on GitHub Pages
 
 ---
 

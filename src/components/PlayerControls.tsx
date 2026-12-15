@@ -1180,10 +1180,10 @@ export const PlayerControls = memo(function PlayerControls({
                   }}
                 >
                   <div
-                    className="relative overflow-x-hidden"
+                    className="relative"
                     style={{
                       height: '100%',
-                      overflowY: backgroundSlideTrackInnerHeight > backgroundSlideTrackContentHeight ? 'auto' : 'hidden',
+                      overflow: !isBackgroundSlideTrackCollapsed && backgroundSlideTrackInnerHeight > backgroundSlideTrackContentHeight ? 'hidden auto' : 'clip',
                       overscrollBehavior: 'contain',
                     }}
                   >
@@ -1335,7 +1335,10 @@ export const PlayerControls = memo(function PlayerControls({
                 <button
                   type="button"
                   aria-expanded={!isBackgroundSlideTrackCollapsed}
-                  onClick={() => setIsBackgroundSlideTrackCollapsed((prev) => !prev)}
+                  onClick={() => {
+                    setInsertImageHoverLabel(null);
+                    setIsBackgroundSlideTrackCollapsed((prev) => !prev);
+                  }}
                   className="absolute right-1.5 h-5 w-5 rounded-full border inline-flex items-center justify-center z-10 motion-safe:transition-[top] motion-safe:duration-200 ease-out"
                   style={{
                     top: `${-(backgroundSlideTrackHeight + backgroundSlideGapToExportBar) - 8}px`,

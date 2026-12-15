@@ -111,9 +111,14 @@ export function SpeakerPicker({
     setIsOpen(true);
   };
 
+  const dismissMenu = () => {
+    setIsOpen(false);
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) setMenuPosition(null);
+  };
+
   const toggleMenu = () => {
     if (isOpen) {
-      setIsOpen(false);
+      dismissMenu();
       return;
     }
     openMenu();
@@ -129,9 +134,12 @@ export function SpeakerPicker({
       if (target && (triggerRef.current?.contains(target) || menuRef.current?.contains(target))) {
         return;
       }
-      setIsOpen(false);
+      dismissMenu();
     };
-    const closeOnViewportChange = (event: Event) => { if (event.target instanceof Node && menuRef.current?.contains(event.target)) return; setIsOpen(false); };
+    const closeOnViewportChange = (event: Event) => {
+      if (event.target instanceof Node && menuRef.current?.contains(event.target)) return;
+      dismissMenu();
+    };
 
     document.addEventListener('pointerdown', closeOnOutsidePointer, true);
     window.addEventListener('resize', closeOnViewportChange);
@@ -149,7 +157,7 @@ export function SpeakerPicker({
       (selected || menuRef.current?.querySelector<HTMLButtonElement>('button'))?.focus({ preventScroll: true });
     }
   }, [isOpen]);
-  const closeMenu = () => { setIsOpen(false); triggerRef.current?.focus({ preventScroll: true }); };
+  const closeMenu = () => { dismissMenu(); triggerRef.current?.focus({ preventScroll: true }); };
   const handleTriggerKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>) => {
     if (event.key === 'Enter' || event.key === ' ' || event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
@@ -172,19 +180,23 @@ export function SpeakerPicker({
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
       onChange(speakerId);
-      setIsOpen(false);
-      triggerRef.current?.focus();
+      closeMenu();
     }
   };
 
-  const menu = isOpen && menuPosition && typeof document !== 'undefined' ? createPortal(
+  const menu = menuPosition && typeof document !== 'undefined' ? createPortal(
     <div
-      ref={menuRef} id={menuId} data-dialog-popup="true"
+      ref={menuRef} id={menuId} data-dialog-popup={isOpen || undefined}
       role="listbox"
       aria-label={ariaLabel}
-      className="overflow-y-auto rounded-xl border p-1 shadow-2xl"
+      inert={!isOpen}
+      onAnimationEnd={event => {
+        if (!isOpen && event.target === event.currentTarget && event.animationName === 'menu-close') setMenuPosition(null);
+      }}
+      className={`overflow-y-auto rounded-xl border p-1 shadow-2xl ${isOpen ? 'motion-safe:animate-menu-open' : 'pointer-events-none animate-menu-close'}`}
       style={{
         position: 'fixed',
+        transformOrigin: menuPosition.bottom === undefined ? 'top left' : 'bottom left',
         left: menuPosition.left,
         top: menuPosition.top,
         bottom: menuPosition.bottom,

@@ -81,26 +81,25 @@ export function AboutModal({
         style={{ backgroundColor: uiTheme.panelBg, borderColor: uiTheme.border, color: uiTheme.text }}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="px-6 py-5 border-b flex items-start justify-between" style={{ borderColor: uiTheme.border, background: `linear-gradient(135deg, ${secondaryThemeColor}18 0%, transparent 58%)` }}>
-          <div className="space-y-2">
+        <div className="px-6 py-5 border-b" style={{ borderColor: uiTheme.border, background: `linear-gradient(135deg, ${secondaryThemeColor}18 0%, transparent 58%)` }}>
+          <div className="flex items-center justify-between gap-2 mb-1">
             <div className="inline-flex items-center gap-2 text-xs px-2.5 py-1 rounded-full border" style={{ borderColor: `${secondaryThemeColor}44`, color: secondaryTextColor, backgroundColor: `${secondaryThemeColor}10` }}>
               <Sparkles size={12} />
               {t('about.badge')}
             </div>
-            <div>
-              <h2 className="text-2xl font-semibold tracking-tight">PomChat Studio</h2>
-              <p className="text-sm mt-1" style={{ color: uiTheme.textMuted }}>{t('about.tagline')}</p>
-            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              className="h-9 w-9 shrink-0 rounded-lg border inline-flex items-center justify-center transition-colors"
+              style={{ borderColor: uiTheme.border, backgroundColor: uiTheme.panelBgElevated, color: uiTheme.textMuted }}
+              aria-label={t('settings.close')}
+              title={t('settings.close')}
+            >
+              <X size={16} />
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="h-9 w-9 rounded-lg border inline-flex items-center justify-center transition-colors"
-            style={{ borderColor: uiTheme.border, backgroundColor: uiTheme.panelBgElevated, color: uiTheme.textMuted }}
-            title={t('settings.close')}
-          >
-            <X size={16} />
-          </button>
+          <h2 className="text-2xl font-semibold tracking-tight">PomChat Studio</h2>
+          <p className="text-sm mt-1" style={{ color: uiTheme.textMuted }}>{t('about.tagline')}</p>
         </div>
 
         <div className="px-6 py-5 space-y-5">

@@ -182,7 +182,8 @@ export const StyleManagerModal = memo(function StyleManagerModal({ isOpen, langu
   const [editingAnnotPresetName, setEditingAnnotPresetName] = useState<string | null>(null);
   const [selectedAnnotPresetIds, setSelectedAnnotPresetIds] = useState<Set<string>>(new Set());
   const [annotPresetsDirty, setAnnotPresetsDirty] = useState(false);
-  const dragRef = useRef<{ id: string; type: 'speaker' | 'preset' | 'annotPreset' } | null>(null);
+  type DragItem = { id: string; type: 'speaker' | 'preset' | 'annotPreset' };
+  const dragRef = useRef<DragItem | null>(null);
   const [dragOverSpeakerId, setDragOverSpeakerId] = useState<string | null>(null);
   const [dragOverPresetName, setDragOverPresetName] = useState<string | null>(null);
   const [collapsedSections, setCollapsedSections] = useState<Set<string>>(() => loadCollapsedSections());
@@ -762,6 +763,32 @@ export const StyleManagerModal = memo(function StyleManagerModal({ isOpen, langu
     });
   };
   const isExternalFileDrag = (e: React.DragEvent) => Array.from(e.dataTransfer.types).includes('Files');
+  const startReorder = (event: React.DragEvent<HTMLDivElement>, item: DragItem) => {
+    event.stopPropagation();
+    event.dataTransfer.effectAllowed = 'move';
+    dragRef.current = item;
+
+    // Chromium snapshots the drag image after dragstart, before the next paint.
+    const row = event.currentTarget.parentElement!;
+    const card = row.cloneNode(true) as HTMLDivElement;
+    card.querySelector('input')?.remove();
+    card.setAttribute('aria-hidden', 'true');
+    card.className = 'fixed top-0 left-0 pointer-events-none flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-medium shadow-xl';
+    Object.assign(card.style, {
+      width: `${Math.min(row.offsetWidth, 224)}px`,
+      backgroundColor: uiTheme.panelBgElevated,
+      color: uiTheme.text,
+      borderColor: secondaryThemeColor,
+    });
+    document.body.appendChild(card);
+    event.dataTransfer.setDragImage(card, card.offsetWidth - 16, card.offsetHeight / 2);
+    requestAnimationFrame(() => card.remove());
+  };
+  const endReorder = () => {
+    dragRef.current = null;
+    setDragOverSpeakerId(null);
+    setDragOverPresetName(null);
+  };
   const isRelativePathLike = (value?: string) => {
     const trimmed = (value || '').trim();
     if (!trimmed) return false;
@@ -910,7 +937,8 @@ export const StyleManagerModal = memo(function StyleManagerModal({ isOpen, langu
                       <span className="truncate flex-1">{speaker.name || id}</span>
                       <div
                         draggable
-                        onDragStart={(e) => { e.dataTransfer.effectAllowed = 'move'; dragRef.current = { id, type: 'speaker' }; e.stopPropagation(); }}
+                        onDragStart={(e) => startReorder(e, { id, type: 'speaker' })}
+                        onDragEnd={endReorder}
                         className="shrink-0 cursor-grab active:cursor-grabbing"
                       >
                         <GripVertical size={12} className="opacity-30 hover:opacity-60 pointer-events-none" style={{ color: uiTheme.textMuted }} />
@@ -977,7 +1005,8 @@ export const StyleManagerModal = memo(function StyleManagerModal({ isOpen, langu
                         <span className="truncate flex-1">{name}</span>
                         <div
                           draggable
-                          onDragStart={(e) => { e.dataTransfer.effectAllowed = 'move'; dragRef.current = { id: name, type: 'preset' }; e.stopPropagation(); }}
+                          onDragStart={(e) => startReorder(e, { id: name, type: 'preset' })}
+                          onDragEnd={endReorder}
                           className="shrink-0 cursor-grab active:cursor-grabbing"
                         >
                           <GripVertical size={12} className="opacity-30 hover:opacity-60 pointer-events-none" style={{ color: uiTheme.textMuted }} />
@@ -1065,7 +1094,8 @@ export const StyleManagerModal = memo(function StyleManagerModal({ isOpen, langu
                         <span className="truncate flex-1">{name}</span>
                         <div
                           draggable
-                          onDragStart={(e) => { e.dataTransfer.effectAllowed = 'move'; dragRef.current = { id: name, type: 'annotPreset' }; e.stopPropagation(); }}
+                          onDragStart={(e) => startReorder(e, { id: name, type: 'annotPreset' })}
+                          onDragEnd={endReorder}
                           className="shrink-0 cursor-grab active:cursor-grabbing"
                         >
                           <GripVertical size={12} className="opacity-30 hover:opacity-60 pointer-events-none" style={{ color: uiTheme.textMuted }} />
