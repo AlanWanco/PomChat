@@ -8504,6 +8504,26 @@ function App() {
     borderColor: `${secondaryThemeColor}33`,
     textColor: uiTheme.text,
   };
+  const openAbout = () => {
+    setShowAboutModal(true);
+    void handleCheckForUpdates(true);
+  };
+  const aboutModal = (
+    <AboutModal
+      isOpen={showAboutModal}
+      isDarkMode={isDarkMode}
+      language={language}
+      themeColor={themeColor}
+      secondaryThemeColor={secondaryThemeColor}
+      onClose={() => setShowAboutModal(false)}
+      onOpenGithub={() => { void openExternalUrl('https://github.com/AlanWanco/PomChat'); }}
+      onOpenWiki={() => { void openExternalUrl('https://github.com/AlanWanco/PomChat/wiki'); }}
+      onOpenReleases={() => { void openExternalUrl('https://github.com/AlanWanco/PomChat/releases'); }}
+      onCheckUpdates={() => { void handleCheckForUpdates(); }}
+      isCheckingUpdates={isCheckingUpdates}
+      updateResult={updateResult}
+    />
+  );
   const globalSettings = showGlobalSettings && (
     <Dialog aria-label={t('globalSettings.title')} onClose={() => setShowGlobalSettings(false)} className="fixed inset-0 z-[120] flex items-center justify-center px-4 py-6" style={{ backgroundColor: isDarkMode ? 'rgba(2, 6, 23, 0.72)' : 'rgba(15, 23, 42, 0.48)' }}>
       <SettingsDialogPanel
@@ -8549,6 +8569,7 @@ function App() {
                 onFontPresetsChange={handleFontPresetsChangeTracked}
                 onRequestRemoveSpeaker={handleRequestRemoveSpeaker}
                 globalOnly
+                onOpenAbout={openAbout}
                 activeTab="global"
                 setActiveTab={setActiveTab}
                 onSelectImage={handleSelectImage}
@@ -8620,6 +8641,7 @@ function App() {
         />
 
         {globalSettings}
+        {aboutModal}
 
         {isDragOver && (
           <div className="absolute inset-0 z-[140] backdrop-blur-sm border-2 border-dashed flex items-center justify-center pointer-events-none" style={{ backgroundColor: uiTheme.accentSoft, borderColor: uiTheme.accentBorder }}>
@@ -8704,10 +8726,7 @@ function App() {
         }}
         onExportAss={() => void exportAss()}
         onExportConfig={exportConfig}
-        onOpenAbout={() => {
-          setShowAboutModal(true);
-          void handleCheckForUpdates(true);
-        }}
+        onOpenAbout={openAbout}
         onOpenStyleManager={() => setShowStyleManager(true)}
       />
 
@@ -9932,20 +9951,7 @@ function App() {
          onClearRenderCache={handleClearRenderCache}
         />}
 
-      <AboutModal
-        isOpen={showAboutModal}
-        isDarkMode={isDarkMode}
-        language={language}
-        themeColor={themeColor}
-        secondaryThemeColor={secondaryThemeColor}
-        onClose={() => setShowAboutModal(false)}
-        onOpenGithub={() => { void openExternalUrl('https://github.com/AlanWanco/PomChat'); }}
-        onOpenWiki={() => { void openExternalUrl('https://github.com/AlanWanco/PomChat/wiki'); }}
-        onOpenReleases={() => { void openExternalUrl('https://github.com/AlanWanco/PomChat/releases'); }}
-        onCheckUpdates={() => { void handleCheckForUpdates(); }}
-        isCheckingUpdates={isCheckingUpdates}
-        updateResult={updateResult}
-      />
+      {aboutModal}
 
       {showStyleManager && <StyleManagerModal
         isOpen={showStyleManager}

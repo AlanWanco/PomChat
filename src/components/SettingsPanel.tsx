@@ -5,7 +5,7 @@ import { parseTimeInput } from '../utils/timeInput';
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { memo, useState, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
 import { createPortal, flushSync } from 'react-dom';
-import { StickyNote, Subtitles, Image as ImageIcon, Users, Moon, Sun, Trash2, Plus, X, Check, ArrowLeftRight, LayoutTemplate, Type, FolderOpen, Clock3, Pencil, Copy, Eye, EyeOff, SkipForward, AudioLines, ChevronRight, Palette, Upload, Wrench } from 'lucide-react';
+import { StickyNote, Subtitles, Image as ImageIcon, Users, Moon, Sun, Trash2, Plus, X, Check, ArrowLeftRight, LayoutTemplate, Type, FolderOpen, Clock3, Pencil, Copy, Eye, EyeOff, SkipForward, AudioLines, ChevronRight, Palette, Upload, Wrench, Info } from 'lucide-react';
 import { ColorPicker } from './ui/ColorPicker';
 import { translate, type Language } from '../i18n';
 import { createThemeTokens, getSecondaryThemeColor, getSecondaryTextColor, type ThemeTokens } from '../theme';
@@ -313,6 +313,7 @@ interface SettingsPanelProps {
   onRequestRemoveSpeaker?: (speakerKey: string) => void;
   onOpenPresetInStyleManager?: (presetName: string) => void;
   globalOnly?: boolean;
+  onOpenAbout?: () => void;
   showSubtitleTab?: boolean;
   subtitleContent?: ReactNode;
   panelCollapsed?: boolean;
@@ -348,7 +349,7 @@ export const SettingsPanel = memo(function SettingsPanel({
   showToast, presets, onPresetsChange, activeTab, setActiveTab,
   annotationPresets, onAnnotationPresetsChange,
   fontPresets, onFontPresetsChange,
-  onSelectImage, onRequestRemoveSpeaker, onOpenPresetInStyleManager, globalOnly = false, showSubtitleTab = false, subtitleContent = null,
+  onSelectImage, onRequestRemoveSpeaker, onOpenPresetInStyleManager, onOpenAbout, globalOnly = false, showSubtitleTab = false, subtitleContent = null,
   panelCollapsed = false, onTogglePanelCollapsed,
   onSeek,
   currentTime = 0,
@@ -1569,7 +1570,7 @@ export const SettingsPanel = memo(function SettingsPanel({
       )}
 
       {activeTab === 'global' && (
-        <nav aria-label={t('globalSettings.title')} className="global-settings-nav grid grid-cols-3 shrink-0 gap-1 border-b p-2 sm:absolute sm:inset-y-0 sm:left-0 sm:w-48 sm:grid-cols-1 sm:content-start sm:border-b-0 sm:border-r sm:p-3" style={{ borderColor: uiTheme.border, '--page-highlight': `${secondaryThemeColor}18` } as React.CSSProperties}>
+        <nav aria-label={t('globalSettings.title')} className="global-settings-nav grid grid-cols-[repeat(3,minmax(0,1fr))_auto] shrink-0 gap-1 border-b p-2 sm:absolute sm:inset-y-0 sm:left-0 sm:w-48 sm:grid-cols-1 sm:grid-rows-[auto_auto_auto_1fr] sm:overflow-y-auto sm:border-b-0 sm:border-r sm:p-3" style={{ borderColor: uiTheme.border, '--page-highlight': `${secondaryThemeColor}18` } as React.CSSProperties}>
           {[
             { id: 'appearance', label: t('globalSettings.appearance'), icon: Palette },
             { id: 'project', label: t('tab.project'), icon: FolderOpen },
@@ -1582,6 +1583,13 @@ export const SettingsPanel = memo(function SettingsPanel({
               <Icon size={16} className="hidden sm:block" />{label}
             </button>
           ))}
+          {onOpenAbout && (
+            <button type="button" onClick={onOpenAbout} aria-haspopup="dialog" aria-label={t('about.badge')} title={t('about.badge')}
+              className="flex items-center justify-center gap-2 rounded-lg px-3 py-2.5 text-sm font-medium hover:bg-[var(--page-highlight)] focus-visible:bg-[var(--page-highlight)] sm:self-end sm:justify-start"
+              style={{ color: uiTheme.text }}>
+              <Info size={16} /><span className="hidden sm:inline">{t('about.badge')}</span>
+            </button>
+          )}
         </nav>
       )}
       {!panelCollapsed && activeTab === 'assets' && (
