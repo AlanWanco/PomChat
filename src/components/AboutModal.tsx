@@ -13,6 +13,30 @@ export type UpdateCheckResult = {
   error?: string;
 };
 
+function UpdateFireworks({ primary, secondary }: { primary: string; secondary: string }) {
+  const colors = [primary, '#ffcb52', secondary, '#54d9c1', '#ff779b', '#a99bff'];
+  return (
+    <div aria-hidden="true" className="update-fireworks pointer-events-none absolute inset-0 overflow-hidden motion-reduce:hidden">
+      {[0, 1, 2, 3].map(burst => (
+        <svg key={burst} viewBox="-100 -100 200 200" fill="none" strokeLinecap="round"
+          className="absolute -translate-x-1/2 -translate-y-1/2"
+          style={{
+            left: burst % 2 ? 'min(86%, 50% + 355px)' : 'max(14%, 50% - 355px)',
+            top: ['31%', '24%', '65%', '58%'][burst],
+            width: burst < 2 ? 'clamp(144px, 27vw, 320px)' : 'clamp(108px, 21vw, 240px)',
+          }}>
+          {Array.from({ length: 30 }, (_, i) => (
+            <path key={i} d={`M0 0 L0 -${55 + (i * 17) % 39}`}
+              transform={`rotate(${i * 12 + burst * 17})`} pathLength={100}
+              stroke={colors[(i + burst) % colors.length]} strokeWidth={i % 3 ? 2 : 3.5}
+              style={{ animationDelay: `${burst * 220 + (i % 4) * 18}ms` }} />
+          ))}
+        </svg>
+      ))}
+    </div>
+  );
+}
+
 interface AboutModalProps {
   isOpen: boolean;
   isDarkMode: boolean;
@@ -53,7 +77,7 @@ export function AboutModal({
   return (
     <Dialog aria-label="PomChat Studio" onClose={onClose} className="fixed inset-0 z-[130] flex items-center justify-center bg-black/45 backdrop-blur-sm" onClick={onClose}>
       <div
-        className="w-[min(92vw,640px)] rounded-2xl border shadow-2xl overflow-hidden"
+        className="w-[min(92vw,640px)] max-h-[90dvh] overflow-y-auto custom-scrollbar rounded-2xl border shadow-2xl"
         style={{ backgroundColor: uiTheme.panelBg, borderColor: uiTheme.border, color: uiTheme.text }}
         onClick={(e) => e.stopPropagation()}
       >
@@ -108,16 +132,16 @@ export function AboutModal({
                 type="button"
                 onClick={onCheckUpdates}
                 disabled={isCheckingUpdates}
-                className="inline-flex items-center gap-2 px-3 py-2 rounded-lg text-sm border transition-colors disabled:opacity-60"
+                className="inline-flex shrink-0 items-center gap-2 px-3 py-2 rounded-lg text-sm border transition-colors disabled:opacity-60"
                 style={{ borderColor: `${secondaryThemeColor}55`, color: secondaryTextColor, backgroundColor: `${secondaryThemeColor}12` }}
               >
-                <RefreshCw size={14} className={isCheckingUpdates ? 'animate-spin' : ''} />
+                <RefreshCw size={14} className={isCheckingUpdates ? 'motion-safe:animate-spin' : ''} />
                 {isCheckingUpdates ? t('about.checkingUpdates') : t('about.checkUpdates')}
               </button>
             </div>
 
             {updateResult ? (
-              <div className="rounded-lg border p-3 text-sm" style={{ borderColor: uiTheme.border, backgroundColor: uiTheme.panelBgElevated }}>
+              <div role="status" className="rounded-lg border p-3 text-sm" style={{ borderColor: uiTheme.border, backgroundColor: uiTheme.panelBgElevated }}>
                 {updateResult.ok ? (
                   <div className="space-y-1.5">
                     <div className="font-medium" style={{ color: updateResult.hasUpdate ? secondaryTextColor : uiTheme.text }}>
@@ -156,6 +180,9 @@ export function AboutModal({
           </div>
         </div>
       </div>
+      {updateResult?.ok && updateResult.hasUpdate && (
+        <UpdateFireworks primary={themeColor} secondary={secondaryThemeColor} />
+      )}
     </Dialog>
   );
 }

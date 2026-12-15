@@ -3,7 +3,7 @@ import { Dialog } from './ui/Dialog';
 import { hasOpenDialog } from '../utils/dialogStack';
 import { TimeInput } from './ui/TimeInput';
 import { parseTimeInput } from '../utils/timeInput';
-import { FileText, Clock, MousePointer2, Check, Trash2, Search, ChevronUp, ChevronDown, X, List, CheckSquare, Square, Eye, EyeOff, Eraser, LocateFixed, Copy, ClipboardCopy, Pencil, UserRoundCheck, UserRoundPen, Images, Timer } from 'lucide-react';
+import { FileText, Clock, MousePointer2, Check, Trash2, Search, ChevronUp, ChevronDown, X, List, ListChevronsUpDown, CheckSquare, Square, Eye, EyeOff, Eraser, LocateFixed, Copy, ClipboardCopy, Pencil, UserRoundCheck, UserRoundPen, Images, Timer } from 'lucide-react';
 import { memo, useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import type { SubtitleItem } from '../hooks/useAssSubtitle';
@@ -11,7 +11,7 @@ import { translate, type Language } from '../i18n';
 import { createThemeTokens, getSecondaryTextColor, rgba } from '../theme';
 import { withCjkFontFallback } from '../fontPresets';
 import type { SharedChatSpeaker } from './chat/SharedChatBubbles';
-import { Tooltip } from './ui/Tooltip';
+import { SlidingTooltipBar, Tooltip } from './ui/Tooltip';
 import { SpeakerPicker } from './SpeakerPicker';
 import { captureTextInsertion, insertTextUndoably } from '../utils/undoableTextInput';
 
@@ -892,16 +892,14 @@ export const SubtitlePanel = memo(function SubtitlePanel({ subtitles, speakers, 
   const selectAllLabel = t(allSelected ? 'common.selectNone' : 'common.selectAll');
   const selectionCount = t('subtitle.multiSelectCount', { count: validSelectedSubtitleIds.length });
   const pickerOpen = showSelectionSpeakerPicker || showBulkSpeakerPicker;
-  const selectionInset = multiSelectMode ? 'pt-(--selection-height) scroll-pt-(--selection-height)' : '';
   const capsuleStyle = {
     backgroundColor: uiTheme.panelBgElevated,
-    borderColor: rgba(secondaryThemeColor, 0.42),
+    borderColor: `${secondaryThemeColor}44`,
     color: uiTheme.text,
-    boxShadow: `0 3px 12px -2px ${isDarkMode ? rgba(secondaryThemeColor, 0.35) : 'rgba(15, 23, 42, 0.2)'}`,
   };
 
   return (
-    <div className={`h-full flex flex-col overflow-hidden relative ${pickerOpen ? '[--selection-height:6.5rem]' : '[--selection-height:4rem]'}`} style={{ backgroundColor: uiTheme.panelBg, borderColor: uiTheme.border, color: uiTheme.textMuted }}>
+    <div className="h-full flex flex-col overflow-hidden relative" style={{ backgroundColor: uiTheme.panelBg, borderColor: uiTheme.border, color: uiTheme.textMuted }}>
       <div className="h-12 px-4 border-b flex items-center justify-between shrink-0" style={{ backgroundColor: uiTheme.panelBgElevated, borderColor: uiTheme.border, color: uiTheme.text }}>
         <h2 className="font-bold flex items-center gap-2 text-sm">
           <FileText size={16} />
@@ -914,70 +912,6 @@ export const SubtitlePanel = memo(function SubtitlePanel({ subtitles, speakers, 
         </h2>
         <div className="text-xs opacity-60">{t('subtitle.count', { count: subtitles.length })}</div>
       </div>
-      {showSelectionControls && (
-        <div ref={selectionBarRef} inert={!multiSelectMode} className={`subtitle-selection-bar @container pointer-events-none absolute inset-x-2 z-10 flex h-(--selection-height) flex-col items-center justify-center gap-1 ${compactMode ? 'top-14 mt-px' : 'top-12'}`} lang={language}>
-          <div role="group" aria-label={selectionCount} className="subtitle-selection" style={capsuleStyle}>
-            <Tooltip {...toolTipProps} content={selectLabel}>
-              <button type="button" aria-label={selectLabel} onClick={toggleMultiSelectMode}>
-                <X size={15} />
-              </button>
-            </Tooltip>
-            <Tooltip {...toolTipProps} content={selectAllLabel}>
-              <button type="button" aria-label={selectAllLabel} onClick={allSelected ? handleClearSelection : handleSelectAll}>
-                {allSelected ? <Square size={14} /> : <CheckSquare size={14} />}
-                <span className="hidden @min-[23rem]:inline">{selectAllLabel}</span>
-              </button>
-            </Tooltip>
-            <span role="status" className="min-w-0 truncate px-1 tabular-nums" style={{ color: playbackColor }}>
-              <span className="hidden @min-[14rem]:inline">{selectionCount}</span>
-              <span className="@min-[14rem]:hidden" aria-label={selectionCount}>{validSelectedSubtitleIds.length}</span>
-            </span>
-            <Tooltip {...toolTipProps} content={t('subtitle.selectSpeaker')}>
-              <button type="button" aria-label={t('subtitle.selectSpeaker')} aria-expanded={showSelectionSpeakerPicker}
-                disabled={subtitleSpeakerOptions.length === 0}
-                onClick={() => {
-                  setShowSelectionSpeakerPicker((prev) => !prev);
-                  setShowBulkSpeakerPicker(false);
-                }}>
-                <UserRoundCheck size={14} />
-                <span className="speaker-action-label">{t('subtitle.selectSpeaker')}</span>
-              </button>
-            </Tooltip>
-            <Tooltip {...toolTipProps} content={t('subtitle.bulkChangeSpeaker')}>
-              <button type="button" aria-label={t('subtitle.bulkChangeSpeaker')} aria-expanded={showBulkSpeakerPicker}
-                disabled={validSelectedSubtitleIds.length === 0 || bulkSpeakerOptions.length === 0}
-                onClick={() => {
-                  setShowBulkSpeakerPicker((prev) => !prev);
-                  setShowSelectionSpeakerPicker(false);
-                }}>
-                <UserRoundPen size={14} />
-                <span className="speaker-action-label">{t('subtitle.bulkChangeSpeaker')}</span>
-              </button>
-            </Tooltip>
-          </div>
-          {pickerOpen && (
-            <div className="subtitle-selection w-full max-w-80" style={capsuleStyle}>
-              <SpeakerPicker
-                options={showBulkSpeakerPicker ? bulkSpeakerOptions : subtitleSpeakerOptions}
-                value={showBulkSpeakerPicker ? effectiveBulkSpeakerId : effectiveSelectionSpeakerId}
-                onChange={showBulkSpeakerPicker ? setBulkSpeakerId : setSelectionSpeakerId}
-                accentColor={secondaryThemeColor}
-                theme={uiTheme}
-                ariaLabel={t(showBulkSpeakerPicker ? 'subtitle.bulkChangeSpeaker' : 'subtitle.selectSpeaker')}
-                buttonClassName="h-7 flex-1 rounded-full px-2"
-              />
-              <button type="button"
-                disabled={showBulkSpeakerPicker ? !validSelectedSubtitleIds.length || !effectiveBulkSpeakerId : !effectiveSelectionSpeakerId}
-                onClick={showBulkSpeakerPicker ? handleApplyBulkSpeaker : handleSelectSpeaker}
-                aria-label={showBulkSpeakerPicker ? t('subtitle.contextBulkChangeSpeaker', { count: validSelectedSubtitleIds.length }) : t('common.confirm')}
-                style={{ color: playbackColor }}>
-                <Check size={14} />
-                {t('common.confirm')}
-              </button>
-            </div>
-          )}
-        </div>
-      )}
 
       <div ref={scrollContainerRef} onWheel={pauseAutoFollowOnUserScroll} onTouchMove={pauseAutoFollowOnUserScroll}
         onPointerDown={beginSelectionDrag} onPointerMove={extendSelectionDrag}
@@ -988,11 +922,11 @@ export const SubtitlePanel = memo(function SubtitlePanel({ subtitles, speakers, 
           if (suppressDragClick.current && event.detail > 0) event.stopPropagation();
           suppressDragClick.current = false;
         }}
-        className={`subtitle-selection-inset flex-1 overflow-y-auto px-2 pb-2 custom-scrollbar space-y-2 select-none ${compactMode || !multiSelectMode ? 'pt-2' : selectionInset}`}>
+        className="flex-1 overflow-y-auto p-2 custom-scrollbar space-y-2 select-none">
         {compactMode ? (
           <div
             ref={compactListRef}
-            className={`subtitle-selection-inset h-full overflow-auto custom-scrollbar rounded-md border ${selectionInset}`}
+            className="h-full overflow-auto custom-scrollbar rounded-md border"
             style={{ borderColor: `${secondaryThemeColor}33`, backgroundColor: uiTheme.cardBg }}
             onWheel={pauseAutoFollowOnUserScroll}
             onTouchMove={pauseAutoFollowOnUserScroll}
@@ -1380,9 +1314,73 @@ export const SubtitlePanel = memo(function SubtitlePanel({ subtitles, speakers, 
           })
         )}
       </div>
+      {showSelectionControls && (
+        <div ref={selectionBarRef} inert={!multiSelectMode} className="subtitle-selection-bar @container mx-3 z-10 flex shrink-0 flex-col gap-2" lang={language}>
+          <div role="group" aria-label={selectionCount} className="subtitle-selection justify-evenly shadow-md" style={capsuleStyle}>
+            <Tooltip {...toolTipProps} content={selectLabel}>
+              <button type="button" aria-label={selectLabel} onClick={toggleMultiSelectMode}>
+                <X size={15} />
+              </button>
+            </Tooltip>
+            <Tooltip {...toolTipProps} content={selectAllLabel}>
+              <button type="button" aria-label={selectAllLabel} onClick={allSelected ? handleClearSelection : handleSelectAll}>
+                {allSelected ? <Square size={14} /> : <CheckSquare size={14} />}
+                <span className="hidden @min-[23rem]:inline">{selectAllLabel}</span>
+              </button>
+            </Tooltip>
+            <span role="status" className="min-w-0 truncate px-1 tabular-nums" style={{ color: playbackColor }}>
+              <span className="hidden @min-[14rem]:inline">{selectionCount}</span>
+              <span className="@min-[14rem]:hidden" aria-label={selectionCount}>{validSelectedSubtitleIds.length}</span>
+            </span>
+            <Tooltip {...toolTipProps} content={t('subtitle.selectSpeaker')}>
+              <button type="button" aria-label={t('subtitle.selectSpeaker')} aria-expanded={showSelectionSpeakerPicker}
+                disabled={subtitleSpeakerOptions.length === 0}
+                onClick={() => {
+                  setShowSelectionSpeakerPicker((prev) => !prev);
+                  setShowBulkSpeakerPicker(false);
+                }}>
+                <UserRoundCheck size={14} />
+                <span className="speaker-action-label">{t('subtitle.selectSpeaker')}</span>
+              </button>
+            </Tooltip>
+            <Tooltip {...toolTipProps} content={t('subtitle.bulkChangeSpeaker')}>
+              <button type="button" aria-label={t('subtitle.bulkChangeSpeaker')} aria-expanded={showBulkSpeakerPicker}
+                disabled={validSelectedSubtitleIds.length === 0 || bulkSpeakerOptions.length === 0}
+                onClick={() => {
+                  setShowBulkSpeakerPicker((prev) => !prev);
+                  setShowSelectionSpeakerPicker(false);
+                }}>
+                <UserRoundPen size={14} />
+                <span className="speaker-action-label">{t('subtitle.bulkChangeSpeaker')}</span>
+              </button>
+            </Tooltip>
+          </div>
+          {pickerOpen && (
+            <div className="subtitle-selection shadow-md" style={capsuleStyle}>
+              <SpeakerPicker
+                options={showBulkSpeakerPicker ? bulkSpeakerOptions : subtitleSpeakerOptions}
+                value={showBulkSpeakerPicker ? effectiveBulkSpeakerId : effectiveSelectionSpeakerId}
+                onChange={showBulkSpeakerPicker ? setBulkSpeakerId : setSelectionSpeakerId}
+                accentColor={secondaryThemeColor}
+                theme={uiTheme}
+                ariaLabel={t(showBulkSpeakerPicker ? 'subtitle.bulkChangeSpeaker' : 'subtitle.selectSpeaker')}
+                buttonClassName="h-7 flex-1 rounded-full px-2"
+              />
+              <button type="button"
+                disabled={showBulkSpeakerPicker ? !validSelectedSubtitleIds.length || !effectiveBulkSpeakerId : !effectiveSelectionSpeakerId}
+                onClick={showBulkSpeakerPicker ? handleApplyBulkSpeaker : handleSelectSpeaker}
+                aria-label={showBulkSpeakerPicker ? t('subtitle.contextBulkChangeSpeaker', { count: validSelectedSubtitleIds.length }) : t('common.confirm')}
+                style={{ color: playbackColor }}>
+                <Check size={14} />
+                {t('common.confirm')}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
       <div className="subtitle-search-slot" inert={!searchOpen}>
         <div className="min-h-0">
-          <div className="subtitle-search mx-3 mb-2 flex items-center gap-1 rounded-full border py-1 pl-3 pr-2 shadow-md" style={{ backgroundColor: uiTheme.panelBgElevated, borderColor: `${secondaryThemeColor}44` }}>
+          <div className="subtitle-search mx-3 mb-2 flex items-center gap-1 rounded-full border py-1 pl-3 pr-2 shadow-md" style={capsuleStyle}>
             <input
               value={searchQuery}
               onChange={(e) => {
@@ -1426,59 +1424,47 @@ export const SubtitlePanel = memo(function SubtitlePanel({ subtitles, speakers, 
           </div>
         </div>
       </div>
-      <div role="group" aria-label={t('subtitle.title')} className="subtitle-tools relative flex shrink-0 items-center gap-1 border-t px-3 py-1.5 overflow-x-auto custom-scrollbar" style={{ backgroundColor: uiTheme.panelBgElevated, borderColor: uiTheme.border }}>
-        <Tooltip {...toolTipProps} content={searchLabel}>
-          <button type="button" onClick={() => setSearchOpen((v) => !v)} aria-label={searchLabel} aria-pressed={searchOpen}>
-            <Search size={14} style={{ color: searchOpen ? themeColor : secondaryTextColor }} />
-          </button>
-        </Tooltip>
-        <Tooltip {...toolTipProps} content={modeLabel}>
-          <button type="button" onClick={() => onCompactModeChange(!compactMode)} aria-label={modeLabel} aria-pressed={compactMode}>
-            <List size={14} style={{ color: compactMode ? themeColor : secondaryTextColor }} />
-          </button>
-        </Tooltip>
-        <Tooltip {...toolTipProps} content={selectLabel}>
-          <button
-            type="button"
-            onClick={toggleMultiSelectMode}
-            aria-label={selectLabel}
-            aria-pressed={multiSelectMode}
-          >
-            <CheckSquare size={14} style={{ color: multiSelectMode ? themeColor : secondaryTextColor }} />
-          </button>
-        </Tooltip>
-        <Tooltip {...toolTipProps} content={t('subtitle.bubbleSnapshot')}>
-          <button
-            type="button"
-            aria-label={t('subtitle.bubbleSnapshot')}
-            disabled={multiSelectMode && validSelectedSubtitleIds.length === 0}
-            className="disabled:opacity-40"
-            onClick={() => {
-              if (multiSelectMode) {
-                handleCreateBubbleSnapshot();
-              } else {
-                setMultiSelectMode(true);
-                showToast?.(t('subtitle.bubbleSnapshotHint'), 'info');
-              }
-            }}
-          >
-            <Images size={14} style={{ color: secondaryTextColor }} />
-          </button>
-        </Tooltip>
-        <Tooltip {...toolTipProps} content={followLabel}>
-          <button
-            type="button"
-            onClick={() => {
-              setAutoFollow(!autoFollow);
-              if (!autoFollow && activeSubId) scrollToSubtitle(activeSubId);
-            }}
-            aria-label={followLabel}
-            aria-pressed={autoFollow}
-          >
-            <LocateFixed size={14} style={{ color: autoFollow ? secondaryTextColor : themeColor, opacity: autoFollow ? 1 : 0.75 }} />
-          </button>
-        </Tooltip>
-      </div>
+      <SlidingTooltipBar {...toolTipProps} label={t('subtitle.title')} className="subtitle-tools relative flex shrink-0 items-center gap-1 border-t px-3 py-1.5 overflow-x-auto custom-scrollbar" style={{ backgroundColor: uiTheme.panelBgElevated, borderColor: uiTheme.border }}>
+        <button type="button" onClick={() => setSearchOpen((v) => !v)} aria-label={searchLabel} aria-pressed={searchOpen}>
+          <Search size={14} style={{ color: searchOpen ? themeColor : secondaryTextColor }} />
+        </button>
+        <button type="button" onClick={() => onCompactModeChange(!compactMode)} aria-label={modeLabel} aria-pressed={compactMode} style={{ color: secondaryTextColor }}>
+          {compactMode ? <ListChevronsUpDown size={14} /> : <List size={14} />}
+        </button>
+        <button
+          type="button"
+          onClick={toggleMultiSelectMode}
+          aria-label={selectLabel}
+          aria-pressed={multiSelectMode}
+        >
+          <CheckSquare size={14} style={{ color: multiSelectMode ? themeColor : secondaryTextColor }} />
+        </button>
+        <button
+          type="button"
+          aria-label={t('subtitle.bubbleSnapshot')}
+          onClick={() => {
+            if (multiSelectMode && validSelectedSubtitleIds.length > 0) {
+              handleCreateBubbleSnapshot();
+              return;
+            }
+            toggleMultiSelectMode();
+            if (!multiSelectMode) showToast?.(t('subtitle.bubbleSnapshotHint'), 'info');
+          }}
+        >
+          <Images size={14} style={{ color: secondaryTextColor }} />
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setAutoFollow(!autoFollow);
+            if (!autoFollow && activeSubId) scrollToSubtitle(activeSubId);
+          }}
+          aria-label={followLabel}
+          aria-pressed={autoFollow}
+        >
+          <LocateFixed size={14} style={{ color: autoFollow ? secondaryTextColor : themeColor, opacity: autoFollow ? 1 : 0.75 }} />
+        </button>
+      </SlidingTooltipBar>
       {pendingBulkAction && (
         <Dialog aria-label={t('common.close')} onClose={cancelBulkAction} className="absolute inset-0 z-30 flex items-center justify-center p-4" style={{ backgroundColor: isDarkMode ? 'rgba(3, 7, 18, 0.55)' : 'rgba(15, 23, 42, 0.16)' }}>
           <div

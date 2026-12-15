@@ -180,7 +180,7 @@ const canSkipBackgroundVideoTranscode = (videoPath, binariesDirectory, normalize
       '-show_entries', 'stream=codec_name,pix_fmt,width,height,r_frame_rate,avg_frame_rate:format=duration',
       '-of', 'json',
       videoPath,
-    ], { stdio: ['ignore', 'pipe', 'pipe'] }).toString();
+    ], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }).toString();
     const parsed = JSON.parse(raw);
     const stream = Array.isArray(parsed?.streams) ? parsed.streams[0] : null;
     if (!stream) return null;
@@ -328,7 +328,7 @@ const probeOutputMedia = (outputPath, binariesDirectory) => {
       '-show_entries', 'stream=index,codec_type,codec_name,pix_fmt:stream_tags=encoder,alpha_mode:format=duration',
       '-of', 'json',
       outputPath,
-    ], { stdio: ['ignore', 'pipe', 'pipe'] }).toString();
+    ], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }).toString();
     const parsed = JSON.parse(raw);
     const streams = Array.isArray(parsed?.streams)
       ? parsed.streams.map((stream) => {
@@ -384,7 +384,7 @@ const muxAudioIntoVideo = ({
       '-c:a', 'pcm_s16le',
       '-af', 'aresample=async=1:first_pts=0',
       outputPath,
-    ], { stdio: 'pipe' });
+    ], { stdio: 'pipe', windowsHide: true });
     return { audioMode: 'pcm-transcode' };
   }
 
@@ -394,7 +394,7 @@ const muxAudioIntoVideo = ({
       ...baseArgs,
       '-c', 'copy',
       outputPath,
-    ], { stdio: 'pipe' });
+    ], { stdio: 'pipe', windowsHide: true });
     return { audioMode: 'copy' };
   } catch (_copyError) {
     // Some containers cannot carry the source audio codec. Retry with lossless
@@ -406,7 +406,7 @@ const muxAudioIntoVideo = ({
       '-c:a', 'pcm_s16le',
       '-af', 'aresample=async=1:first_pts=0',
       outputPath,
-    ], { stdio: 'pipe' });
+    ], { stdio: 'pipe', windowsHide: true });
     return { audioMode: 'pcm-transcode-fallback' };
   }
 };
@@ -431,7 +431,7 @@ const transcodeGifAvatarToMp4 = (gifPath, binariesDirectory) => {
       '-pix_fmt', 'yuv420p',
       '-vf', 'fps=30,scale=trunc(iw/2)*2:trunc(ih/2)*2',
       outputPath,
-    ], { stdio: 'ignore' });
+    ], { stdio: 'ignore', windowsHide: true });
     return outputPath;
   } catch (_error) {
     return gifPath;
@@ -478,7 +478,7 @@ const normalizeBackgroundVideoForRender = (videoPath, binariesDirectory, fps, ex
       '-video_track_timescale', String(normalizedFps * 1000),
       tempOutputPath,
     ];
-    execFileSync(resolveFfmpegBinary(binariesDirectory), command, { stdio: 'ignore' });
+    execFileSync(resolveFfmpegBinary(binariesDirectory), command, { stdio: 'ignore', windowsHide: true });
     try {
       fs.renameSync(tempOutputPath, outputPath);
     } catch (renameError) {

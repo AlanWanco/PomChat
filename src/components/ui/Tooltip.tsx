@@ -18,6 +18,73 @@ interface TooltipProps {
   maxHeight?: number | string;
 }
 
+type SlidingTooltipBarProps = Pick<TooltipProps, 'children' | 'className' | 'backgroundColor' | 'borderColor' | 'textColor'> & {
+  label: string;
+  style: React.CSSProperties;
+};
+
+export function SlidingTooltipBar({ children, label, className, style, backgroundColor, borderColor, textColor }: SlidingTooltipBarProps) {
+  const [button, setButton] = useState<HTMLButtonElement | null>(null);
+  const [text, setText] = useState('');
+  const content = useRef<HTMLSpanElement>(null);
+  const [bounds, setBounds] = useState<React.CSSProperties | null>(null);
+
+  const show = (target: Element) => {
+    const next = target.closest('button');
+    if (!next || next === button) return;
+    setButton(next);
+    setText(next.ariaLabel ?? '');
+  };
+  const hide = () => {
+    setButton(null);
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) setText('');
+  };
+
+  useLayoutEffect(() => {
+    if (!button) return;
+    const observer = new MutationObserver(() => setText(button.ariaLabel ?? ''));
+    observer.observe(button, { attributes: true, attributeFilter: ['aria-label'] });
+    return () => observer.disconnect();
+  }, [button]);
+
+  useLayoutEffect(() => {
+    const node = content.current;
+    if (!button || !node) return;
+    const position = () => {
+      const rect = button.getBoundingClientRect();
+      const width = node.offsetWidth + 2;
+      const left = Math.max(12, Math.min(rect.left + (rect.width - width) / 2, window.innerWidth - width - 12));
+      setBounds({ left, width, bottom: window.innerHeight - rect.top + 8 });
+    };
+    position();
+    window.addEventListener('resize', position);
+    return () => window.removeEventListener('resize', position);
+  }, [button, text]);
+
+  return (
+    <div role="group" aria-label={label} className={className} style={style}
+      onMouseOver={event => show(event.target as Element)}
+      onMouseLeave={hide}
+      onFocus={event => show(event.target)}
+      onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) hide(); }}
+    >
+      {children}
+      {text && createPortal(
+        <span aria-hidden="true" className="sliding-tooltip" data-visible={!!button && !!bounds}
+          onTransitionEnd={event => {
+            if (!button && event.propertyName === 'visibility') {
+              setText('');
+              setBounds(null);
+            }
+          }}
+          style={{ ...bounds, backgroundColor, borderColor, color: textColor }}>
+          <span ref={content}>{text}</span>
+        </span>, document.body
+      )}
+    </div>
+  );
+}
+
 export function Tooltip({
   content,
   children,

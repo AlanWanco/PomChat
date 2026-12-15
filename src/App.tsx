@@ -1306,6 +1306,26 @@ function getPreviewSlideBounds(slide: BackgroundSlideItem, canvasWidth: number, 
 
 type InsertAssetAlignMode = 'center-horizontal' | 'center-vertical' | 'align-left' | 'align-right' | 'align-top' | 'align-bottom';
 
+async function fetchLatestRelease(): Promise<UpdateCheckResult> {
+  const response = await fetch('https://api.github.com/repos/AlanWanco/PomChat/releases/latest', {
+    headers: { Accept: 'application/vnd.github+json' }
+  });
+  if (!response.ok) {
+    throw new Error(`HTTP ${response.status}`);
+  }
+
+  const release = await response.json() as { tag_name?: string; html_url?: string; published_at?: string };
+  const latestVersion = (release.tag_name || __APP_VERSION__).replace(/^v/i, '');
+  return {
+    ok: true,
+    latestVersion,
+    currentVersion: __APP_VERSION__,
+    htmlUrl: release.html_url,
+    publishedAt: release.published_at,
+    hasUpdate: compareSemanticVersions(latestVersion, __APP_VERSION__) > 0,
+  };
+}
+
 function compareSemanticVersions(a: string, b: string) {
   const normalize = (value: string) => (value || '').trim().replace(/^v/i, '');
   const parse = (value: string) => {
@@ -2892,48 +2912,24 @@ const [previewScale, setPreviewScale] = useState(1);
     }
   }, [showToast, t]);
 
-  const handleCheckForUpdates = useCallback(async () => {
+  const handleCheckForUpdates = useCallback(async (automatic = false) => {
+    if (isCheckingUpdates) return;
     setIsCheckingUpdates(true);
+    setUpdateResult(null);
     try {
-      if (window.electron) {
-        const result = await window.electron.checkForUpdates();
-        setUpdateResult(result);
-        if (result.hasUpdate) {
-          setHasUpdateAvailable(true);
-        }
-        showToast(result.ok ? (result.hasUpdate ? `${t('about.updateAvailable')}: v${result.latestVersion}` : t('about.upToDate')) : t('about.updateCheckFailed'));
-        return;
-      }
-
-      const response = await fetch('https://api.github.com/repos/AlanWanco/PomChat/releases/latest', {
-        headers: { Accept: 'application/vnd.github+json' }
-      });
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`);
-      }
-
-      const release = await response.json() as { tag_name?: string; html_url?: string; published_at?: string };
-      const latestVersion = (release.tag_name || __APP_VERSION__).replace(/^v/i, '');
-      const result: UpdateCheckResult = {
-        ok: true,
-        latestVersion,
-        currentVersion: __APP_VERSION__,
-        htmlUrl: release.html_url,
-        publishedAt: release.published_at,
-        hasUpdate: compareSemanticVersions(latestVersion, __APP_VERSION__) > 0,
-      };
+      const result = window.electron ? await window.electron.checkForUpdates() : await fetchLatestRelease();
       setUpdateResult(result);
-      if (result.hasUpdate) {
-        setHasUpdateAvailable(true);
+      if (result.ok) setHasUpdateAvailable(!!result.hasUpdate);
+      if (!automatic) {
+        showToast(result.ok ? (result.hasUpdate ? `${t('about.updateAvailable')}: v${result.latestVersion}` : t('about.upToDate')) : t('about.updateCheckFailed'));
       }
-      showToast(result.hasUpdate ? `${t('about.updateAvailable')}: v${latestVersion}` : t('about.upToDate'));
     } catch (error) {
       setUpdateResult({ ok: false, error: error instanceof Error ? error.message : 'Unknown error' });
-      showToast(t('about.updateCheckFailed'), 'error');
+      if (!automatic) showToast(t('about.updateCheckFailed'), 'error');
     } finally {
       setIsCheckingUpdates(false);
     }
-  }, [showToast, t]);
+  }, [isCheckingUpdates, showToast, t]);
 
   const handleRequestRemoveSpeaker = useCallback((speakerKey: string) => {
     const speaker = config.speakers?.[speakerKey];
@@ -8713,7 +8709,10 @@ const [previewScale, setPreviewScale] = useState(1);
         }}
         onExportAss={() => void exportAss()}
         onExportConfig={exportConfig}
-        onOpenAbout={() => setShowAboutModal(true)}
+        onOpenAbout={() => {
+          setShowAboutModal(true);
+          void handleCheckForUpdates(true);
+        }}
         onOpenStyleManager={() => setShowStyleManager(true)}
       />
 
@@ -9974,7 +9973,7 @@ const [previewScale, setPreviewScale] = useState(1);
       />}
 
       {showAudioLoading ? (
-        <Toast isDarkMode={isDarkMode} themeColor={themeColor} message={t('app.audioLoading')} />
+        <Toast placement="bottom" isDarkMode={isDarkMode} themeColor={themeColor} message={t('app.audioLoading')} />
       ) : toastMessage && <Toast isDarkMode={isDarkMode} themeColor={themeColor} message={toastMessage} type={toastType} />}
       {projectResourceCheckModal}
       {unsavedProjectModal}

@@ -245,7 +245,7 @@ function probeHasAudioStream(inputPath: string) {
       '-show_entries', 'stream=index',
       '-of', 'csv=p=0',
       inputPath,
-    ], { stdio: ['ignore', 'pipe', 'pipe'] }).toString().trim();
+    ], { ...mediaProcessOptions, stdio: ['ignore', 'pipe', 'pipe'] }).toString().trim();
     return output.length > 0;
   } catch {
     return false;
@@ -262,7 +262,7 @@ function probeOutputMedia(outputPath: string) {
       '-show_entries', 'stream=index,codec_type,codec_name,pix_fmt:stream_tags=encoder,alpha_mode:format=duration',
       '-of', 'json',
       outputPath,
-    ], { stdio: ['ignore', 'pipe', 'pipe'] }).toString();
+    ], { ...mediaProcessOptions, stdio: ['ignore', 'pipe', 'pipe'] }).toString();
     const parsed = JSON.parse(raw);
     const streams = Array.isArray(parsed?.streams)
       ? parsed.streams.map((stream: any) => {
@@ -345,7 +345,7 @@ function muxPcmAudioIntoVideo({
     outputPath,
   ];
 
-  execFileSync(ffmpegBinary, baseArgs, { stdio: 'pipe' });
+  execFileSync(ffmpegBinary, baseArgs, { ...mediaProcessOptions, stdio: 'pipe' });
   return {
     audioMode: 'pcm-transcode',
     audioEncoder: 'pcm_s16le',
@@ -377,7 +377,7 @@ function runConcatMp4(segmentPaths: string[], outputPath: string) {
         '-movflags', '+faststart',
         '-avoid_negative_ts', 'make_zero',
         outputPath,
-      ], { stdio: 'pipe' });
+      ], { ...mediaProcessOptions, stdio: 'pipe' });
       return {
         mode: 'copy',
         videoEncoder: null,
@@ -402,7 +402,7 @@ function runConcatMp4(segmentPaths: string[], outputPath: string) {
           ? ['-map', '[outa]', '-c:a', 'pcm_s16le', '-af', 'aresample=async=1:first_pts=0']
           : []),
         outputPath,
-      ], { stdio: 'pipe' });
+      ], { ...mediaProcessOptions, stdio: 'pipe' });
       return {
         mode: 'reencode',
         videoEncoder: 'libx264',
@@ -435,6 +435,8 @@ function appendWorkerLog(current: string, chunk: Buffer | string) {
   return `${combined.slice(0, headLength)}${WORKER_LOG_TRUNCATION_MARKER}${combined.slice(-tailLength)}`;
 }
 
+const mediaProcessOptions = { windowsHide: true };
+
 function runWorkerExport(workerPath: string, config: any, onProgress?: (payload: any) => void) {
   return new Promise<any>((resolve, reject) => {
     let workerStdErr = '';
@@ -444,6 +446,7 @@ function runWorkerExport(workerPath: string, config: any, onProgress?: (payload:
     const workerCwd = app.getPath('userData');
     fs.mkdirSync(workerCwd, { recursive: true });
     const worker = fork(workerPath, [], {
+      ...mediaProcessOptions,
       cwd: workerCwd,
       stdio: ['pipe', 'pipe', 'pipe', 'ipc'],
       env: {

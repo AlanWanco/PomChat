@@ -68,7 +68,7 @@ export function decodeAudioWaveform(ffmpegPath: string, inputPath: string): Prom
       '-c:a', 'pcm_s16le',
       '-f', 'wav',
       'pipe:1',
-    ], { stdio: ['ignore', 'pipe', 'ignore'] });
+    ], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
 
     const chunks: Buffer[] = [];
     let outputLength = 0;

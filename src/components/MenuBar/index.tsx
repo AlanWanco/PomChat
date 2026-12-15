@@ -143,7 +143,7 @@ export function MenuBar({
 
   const textClass = isDarkMode ? 'text-gray-300' : 'text-gray-600';
   const hoverClass = isDarkMode ? 'hover:text-white' : 'hover:text-gray-900';
-  const activeMenuStyle = { backgroundColor: uiTheme.accentSoft, color: uiTheme.text, border: `1px solid ${uiTheme.accentBorder}` };
+  const activeMenuStyle = { backgroundColor: uiTheme.accentSoft, color: uiTheme.text, boxShadow: `inset 0 0 0 1px ${uiTheme.accentBorder}` };
 
   // Handle click outside to close menus
   React.useEffect(() => {

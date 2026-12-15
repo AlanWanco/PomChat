@@ -101,7 +101,7 @@ export function buildAudioVizGridFromAudio(ffmpegPath: string, inputPath: string
       '-c:a', 'pcm_s16le',
       '-f', 'wav',
       'pipe:1',
-    ], { stdio: ['ignore', 'pipe', 'ignore'] });
+    ], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
 
     let settled = false;
     const timeout = createTimeout(ffmpeg, (error) => finish(() => reject(error)));

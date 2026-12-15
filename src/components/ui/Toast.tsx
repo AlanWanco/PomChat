@@ -7,11 +7,13 @@ export type ToastType = 'success' | 'info' | 'warning' | 'error';
 export function Toast({
   message,
   type = 'info',
+  placement = 'top',
   isDarkMode = false,
   themeColor = '#9ca4b8',
 }: {
   message: string;
   type?: ToastType;
+  placement?: 'top' | 'bottom';
   isDarkMode?: boolean;
   themeColor?: string;
 }) {
@@ -36,7 +38,7 @@ export function Toast({
   return createPortal(
     <div
       role={type === 'error' ? 'alert' : 'status'}
-      className="pointer-events-none fixed top-16 left-1/2 -translate-x-1/2 max-w-[90vw] rounded-2xl border px-3.5 py-2.5 text-xs sm:text-sm font-medium flex items-center gap-2.5"
+      className={`pointer-events-none fixed ${placement === 'bottom' ? 'bottom-20' : 'top-16'} left-1/2 -translate-x-1/2 max-w-[90vw] rounded-2xl border px-3.5 py-2.5 text-xs sm:text-sm font-medium flex items-center gap-2.5`}
       style={{
         zIndex: 10000,
         backgroundColor: surfaceBg,
