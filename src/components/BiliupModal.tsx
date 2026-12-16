@@ -967,7 +967,7 @@ export const BiliupModal = memo(function BiliupModal({ language, isDarkMode, the
           <BiliupUploadProgress language={language} isDarkMode={isDarkMode} themeColor={themeColor} secondaryThemeColor={secondaryThemeColor} kind={state.kind} phase={state.phase} />
           {uploadMode === 'new' && <BiliupPostUploadSettings language={language} isDarkMode={isDarkMode} themeColor={themeColor} secondaryThemeColor={secondaryThemeColor} />}
           {state.bvid && <p className="text-sm select-text">{[state.bvid, uploadMode === 'new' ? activeUploadTitle || savedTemplate?.title : ''].filter(Boolean).join(' · ')}</p>}
-          <button type="button" className={`${buttonClass} w-full !rounded-full py-2.5`} style={buttonStyle} disabled={!state.busy || busy} onClick={() => void perform(async () => { unwrapBiliup(await window.electron.biliup.cancel()); })}>{t('biliup.cancel')}</button>
+          <button type="button" className={`${buttonClass} w-full !rounded-full py-2.5`} style={buttonStyle} disabled={state.kind !== 'upload' || !state.busy || working} onClick={() => void perform(async () => { unwrapBiliup(await window.electron.biliup.cancel()); })}>{t('biliup.cancel')}</button>
         </div>
         </div>
       </div>

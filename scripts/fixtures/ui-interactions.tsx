@@ -208,6 +208,10 @@ export async function runUiInteractionTests() {
           onState: (callback: (state: BiliupState) => void) => { biliupStateListeners.add(callback); return () => { biliupStateListeners.delete(callback); }; },
           save: (next: unknown) => ok(next),
           upload: () => Promise.resolve(uploadError ? { ok: false, error: uploadError } : { ok: true }),
+          cancel: async () => {
+            await emitBiliupState({ ...currentBiliupState, busy: false, phase: 'cancelled' });
+            return ok(undefined);
+          },
           open: () => {},
         },
       };
@@ -234,6 +238,17 @@ export async function runUiInteractionTests() {
       assert(missingLine?.textContent?.includes(t('biliup.uploadTitleMissing')), 'The missing title must be explained');
       results.push('导出面板：显示本次上传标题及缺失提示');
 
+      installBiliupMock('Synthetic upload');
+      await render(<BiliupProvider key="biliup-upload-cancel"><BiliupModal {...appearance} onClose={noop} /></BiliupProvider>);
+      const cancelUpload = () => button(t('biliup.cancel')) as HTMLButtonElement;
+      assert(cancelUpload().disabled, 'Idle uploads cannot be cancelled');
+      await emitBiliupState({ ...idleBiliupState, kind: 'login', busy: true, phase: 'starting' });
+      assert(cancelUpload().disabled, 'The upload control must not cancel a login');
+      await emitBiliupState({ ...idleBiliupState, kind: 'upload', busy: true, phase: 'uploading', progress: 13.8 });
+      assert(!cancelUpload().disabled, 'An active upload can be cancelled');
+      click(cancelUpload()); await settle();
+      assert(document.body.textContent?.includes(t('biliup.phase.cancelled')) && cancelUpload().disabled, 'Cancelling stops the upload and disables the button');
+      results.push('biliup：上传中可取消，空闲、登录及取消后不可取消上传');
       installBiliupMock('Synthetic upload');
       await render(<BiliupProvider key="biliup-upload-failure">{exportModal}</BiliupProvider>);
       await emitBiliupState({ ...idleBiliupState, kind: 'upload', busy: true, phase: 'uploading' });

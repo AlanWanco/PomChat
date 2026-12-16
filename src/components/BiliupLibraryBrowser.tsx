@@ -169,7 +169,7 @@ export function BiliupLibraryBrowser({ api, directory, accountId, capabilities, 
         </div>)}
       </div>}
     </div>}
-    {mode === 'append' && videoParts && <p className="text-xs opacity-70">{t('biliup.library.appendModeResult')}</p>}
+    {mode === 'append' && videoParts && <p className="text-xs opacity-70">{t('biliup.appendModeResult')}</p>}
     {error && <p role="alert" className="text-xs text-red-500">{error}</p>}
   </section>;
 }
