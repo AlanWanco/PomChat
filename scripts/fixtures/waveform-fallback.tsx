@@ -1,3 +1,4 @@
+import WaveSurfer from 'wavesurfer.js';
 import React, { createRef } from 'react';
 import { createRoot } from 'react-dom/client';
 import { PlayerControls } from '../../src/components/PlayerControls';
@@ -34,7 +35,10 @@ function createPcmWaveBlob() {
 }
 
 const waveformFallbackTest = {
-  run: async () => {
+  run: async (estimate?: number) => {
+    const originalCreate = WaveSurfer.create;
+    let wave: WaveSurfer | undefined;
+    WaveSurfer.create = (options) => (wave = originalCreate(options));
     const originalDecode = AudioContext.prototype.decodeAudioData;
     let decodeFailures = 0;
     let fallbackCalls = 0;
@@ -52,7 +56,7 @@ const waveformFallbackTest = {
       value: {
         generateAudioWaveformSamples: async () => {
           fallbackCalls += 1;
-          return { samples: fallbackSamples, durationSeconds: 1 };
+          return { samples: fallbackSamples, durationSeconds: estimate ? 3000.11 : 1 };
         },
       },
     });
@@ -63,10 +67,10 @@ const waveformFallbackTest = {
       <PlayerControls
         audioPath={sourceUrl}
         audioBlob={source}
-        waveformSourcePath="synthetic.wav"
+        waveformSourcePath={estimate ? 'synthetic.aac' : 'synthetic.wav'}
         waveformProjectPath={null}
         audioRef={audioRef}
-        duration={1}
+        duration={estimate || 1}
         isPlaying={false}
         loop={false}
         playbackRate={1}
@@ -98,12 +102,14 @@ const waveformFallbackTest = {
 
     const shadowRoot = waveform?.firstElementChild?.shadowRoot;
     const result = {
+      waveDuration: wave?.getDuration(),
       decodeFailures,
       fallbackCalls,
       visible: waveform?.style.visibility === 'visible',
       canvasCount: shadowRoot?.querySelectorAll('canvas').length ?? 0,
     };
 
+    WaveSurfer.create = originalCreate;
     root.unmount();
     URL.revokeObjectURL(sourceUrl);
     AudioContext.prototype.decodeAudioData = originalDecode;

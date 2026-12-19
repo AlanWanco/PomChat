@@ -3931,7 +3931,7 @@ function App() {
         const time = saved[playbackKey];
         if (typeof time === 'number' && time >= 0 && time <= effectiveDuration) {
           audioRef.current.currentTime = time;
-          setCurrentTime(time);
+          setCurrentTime(audioRef.current.currentTime);
         }
       }
     }
@@ -4246,15 +4246,12 @@ function App() {
     if (!audioRef.current || duration <= 0) return;
     if (exportRangeTouchedRef.current || config.exportRangeCustomized) return;
     
-    // Only auto-expand if range hasn't been touched.
-    // Do not reset user-visible start when reloading audio.
+    // A late probe can correct an overestimate as well as an underestimate.
     const defaults = getDefaultExportRange();
+    const confirmed = probedAudioDurationRef.current === duration;
     setExportRange((prev) => {
-      if (prev.start === 0 && prev.end === 0) {
-        return isSameRange(prev, defaults) ? prev : defaults;
-      }
-      const nextEnd = Number(Math.max(prev.end, defaults.end).toFixed(2));
-      return nextEnd === prev.end ? prev : { ...prev, end: nextEnd };
+      const end = confirmed ? defaults.end : Math.max(prev.end, defaults.end);
+      return prev.end === end ? prev : { ...prev, end };
     });
   }, [duration, subtitles.length, config.exportRangeCustomized, getDefaultExportRange]);
 
@@ -5759,6 +5756,9 @@ function App() {
         })()
       : trimmed;
 
+    setDesktopAudioBlob(null);
+    setDesktopAudioObjectUrl('');
+    setDuration(0);
     setReadingAudio(true);
     void window.electron.readAudioFile({
       filePath: localFsPath,
@@ -5803,20 +5803,22 @@ function App() {
       if (!isStaleAudioLoad()) setReadingAudio(false);
     });
 
-    // Raw ADTS AAC has no container duration; HTMLMediaElement reports a
-    // bitrate-based estimate, while the decoded waveform has the exact length.
-    void window.electron.probeAudioDuration({
-      audioPath: localFsPath,
-      projectFilePath: projectPath || null,
-    }).then((seconds) => {
-      if (isStaleAudioLoad() || typeof seconds !== 'number' || !Number.isFinite(seconds) || seconds <= 0) {
-        return;
-      }
-      probedAudioDurationRef.current = seconds;
-      setDuration(seconds);
-    }).catch((error) => {
-      console.error('Failed to probe audio duration:', error);
-    });
+    // Container formats already have metadata. Avoid decoding every local
+    // audio file just to measure raw ADTS streams.
+    if (/\.(aac|adts)$/i.test(localFsPath)) {
+      void window.electron.probeAudioDuration({
+        audioPath: localFsPath,
+        projectFilePath: projectPath || null,
+      }).then((seconds) => {
+        if (isStaleAudioLoad() || typeof seconds !== 'number' || !Number.isFinite(seconds) || seconds <= 0) {
+          return;
+        }
+        probedAudioDurationRef.current = seconds;
+        setDuration(seconds);
+      }).catch((error) => {
+        console.error('Failed to probe audio duration:', error);
+      });
+    }
 
     return () => {
       cancelled = true;

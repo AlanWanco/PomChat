@@ -259,7 +259,6 @@ export const PlayerControls = memo(function PlayerControls({
   const onEditingSubChangeRef = useRef(onEditingSubChange);
   
   const waveformRef = useRef<HTMLDivElement>(null);
-  const durationRef = useRef(duration);
   const onSeekRef = useRef(onSeek);
   const onWaveformZoomLevelChangeRef = useRef(onWaveformZoomLevelChange);
   const waveformAppearanceRef = useRef({
@@ -306,14 +305,15 @@ export const PlayerControls = memo(function PlayerControls({
   const displayedExportRangeEnd = dragPreviewRange?.end ?? exportRangeEnd;
   const formattedExportRangeStart = formatTime(displayedExportRangeStart);
   const formattedExportRangeEnd = formatTime(displayedExportRangeEnd);
-  const waveformDuration = Math.max(duration || 0, defaultExportEnd || 0, displayedExportRangeEnd || 0);
-  const waveformVisualDuration = audioPath ? Math.max(duration || 0, 0) : waveformDuration;
+  const waveformDuration = audioPath && Number.isFinite(duration) && duration > 0
+    ? duration
+    : Math.max(defaultExportEnd || 0, displayedExportRangeEnd || 0);
   const overlayTrackWidth = waveformOverlayMetrics.wrapperWidth || waveformOverlayMetrics.viewportWidth || 0;
   const hasScrollableWaveform = waveformOverlayMetrics.wrapperWidth > waveformOverlayMetrics.viewportWidth + 1;
   const waveformViewportWidth = waveformOverlayMetrics.viewportWidth || waveformOverlayMetrics.wrapperWidth || 0;
-  const clampedLiveCurrentTime = Math.max(0, Math.min(liveCurrentTime, waveformVisualDuration || 0));
-  const waveformContentX = waveformVisualDuration > 0 && overlayTrackWidth > 0
-    ? (clampedLiveCurrentTime / waveformVisualDuration) * overlayTrackWidth
+  const clampedLiveCurrentTime = Math.max(0, Math.min(liveCurrentTime, waveformDuration || 0));
+  const waveformContentX = waveformDuration > 0 && overlayTrackWidth > 0
+    ? (clampedLiveCurrentTime / waveformDuration) * overlayTrackWidth
     : 0;
   const visiblePlayheadX = hasScrollableWaveform
     ? waveformContentX - waveformOverlayMetrics.scrollLeft
@@ -409,10 +409,6 @@ export const PlayerControls = memo(function PlayerControls({
     wavesurfer.current?.zoom(clamped);
     applyZoomLevel(clamped);
   }, [applyZoomLevel, minZoom]);
-
-  useEffect(() => {
-    durationRef.current = duration;
-  }, [duration]);
 
   useEffect(() => {
     onSeekRef.current = onSeek;
@@ -548,6 +544,7 @@ export const PlayerControls = memo(function PlayerControls({
     };
 
     wavesurfer.current.on('ready', () => {
+      window.clearTimeout(readyResetTimer);
       setIsWaveformReady(true);
       syncShadowStyles();
     });
@@ -557,7 +554,7 @@ export const PlayerControls = memo(function PlayerControls({
     // Calculate minimum zoom to fit the entire audio
     wavesurfer.current.on('decode', () => {
       if (wavesurfer.current) {
-        const dur = Math.max(durationRef.current || 0, wavesurfer.current.getDuration() || 0);
+        const dur = wavesurfer.current.getDuration();
         if (dur > 0) {
           const containerWidth = waveformContainer.clientWidth;
           const calculatedMin = containerWidth / dur;
@@ -576,8 +573,6 @@ export const PlayerControls = memo(function PlayerControls({
     
     wsRegions.current = wavesurfer.current.registerPlugin(RegionsPlugin.create());
 
-    // Let WaveSurfer decode the source directly so containers like M4A
-    // can still produce peaks even when playback is handled elsewhere.
     const waveformInstance = wavesurfer.current;
     // A media error before loadedmetadata can leave WaveSurfer's load promise pending.
     // Decode failures still go through the fallback chain below.
@@ -587,58 +582,48 @@ export const PlayerControls = memo(function PlayerControls({
     };
     media.addEventListener('error', finishLoading, { once: true });
     onWaveformLoadingChange?.(true);
-    const loadWaveform = audioBlob
-      ? waveformInstance.loadBlob(audioBlob)
-      : waveformInstance.load(audioPath);
-
-    void loadWaveform.catch(async (error) => {
-      if (error instanceof DOMException && error.name === 'AbortError') {
-        return;
+    const loadPeaks = async () => {
+      if (!window.electron?.generateAudioWaveformSamples || !waveformSourcePath) return false;
+      const decoded = await window.electron.generateAudioWaveformSamples({
+        audioPath: waveformSourcePath,
+        projectFilePath: waveformProjectPath,
+      });
+      if (wavesurfer.current !== waveformInstance) return true;
+      if (!decoded?.samples.length || !Number.isFinite(decoded.durationSeconds) || decoded.durationSeconds <= 0) {
+        return false;
       }
-      if (wavesurfer.current !== waveformInstance) {
-        return;
-      }
+      // WaveSurfer prefers media.duration over supplied peaks. Only the app's
+      // separate audio element should play the file when using decoded peaks.
+      media.removeAttribute('src');
+      media.load();
+      await waveformInstance.load('', [decoded.samples], decoded.durationSeconds);
+      return true;
+    };
 
-      const fallbackSrc = audioRef.current?.currentSrc || audioRef.current?.src || '';
-      if (fallbackSrc && fallbackSrc !== audioPath) {
-        try {
-          await waveformInstance.load(fallbackSrc);
-          return;
-        } catch (fallbackError) {
-          if (fallbackError instanceof DOMException && fallbackError.name === 'AbortError') {
+    const loadWaveform = async () => {
+      const rawAac = /\.(aac|adts)$/i.test(waveformSourcePath || '');
+      if (rawAac && await loadPeaks().catch(() => false)) return;
+      if (wavesurfer.current !== waveformInstance) return;
+      try {
+        if (audioBlob) await waveformInstance.loadBlob(audioBlob);
+        else await waveformInstance.load(audioPath);
+        return;
+      } catch (error) {
+        if (wavesurfer.current !== waveformInstance || (error instanceof DOMException && error.name === 'AbortError')) return;
+        const fallbackSrc = audioRef.current?.currentSrc || audioRef.current?.src;
+        if (fallbackSrc && fallbackSrc !== audioPath) {
+          try {
+            await waveformInstance.load(fallbackSrc);
             return;
+          } catch {
+            if (wavesurfer.current !== waveformInstance) return;
           }
         }
+        if (!rawAac && await loadPeaks()) return;
+        throw error;
       }
-
-      if (window.electron?.generateAudioWaveformSamples && waveformSourcePath) {
-        try {
-          const decoded = await window.electron.generateAudioWaveformSamples({
-            audioPath: waveformSourcePath,
-            projectFilePath: waveformProjectPath,
-          });
-          const samples = decoded?.samples;
-          if (samples?.length && wavesurfer.current === waveformInstance) {
-            const mediaDuration = Math.max(
-              durationRef.current || 0,
-              audioRef.current?.duration || 0,
-              waveformInstance.getDuration() || 0,
-              decoded?.durationSeconds || 0,
-            );
-            const source = fallbackSrc || audioPath;
-            await waveformInstance.load(source, [samples], mediaDuration);
-            return;
-          }
-        } catch (fallbackError) {
-          if (fallbackError instanceof DOMException && fallbackError.name === 'AbortError') {
-            return;
-          }
-          console.error('WaveSurfer FFmpeg fallback failed:', fallbackError);
-        }
-      }
-
-      console.error('WaveSurfer load failed:', error);
-    }).finally(finishLoading);
+    };
+    void loadWaveform().catch((error) => console.error('WaveSurfer load failed:', error)).finally(finishLoading);
 
     wavesurfer.current.on('interaction', (newTime) => {
       onSeekRef.current(newTime);
@@ -908,7 +893,7 @@ export const PlayerControls = memo(function PlayerControls({
     let latestExportRange: { start: number; end: number } | null = null;
 
     const applyPointerMove = (clientX: number, clientY: number) => {
-      const pointerWaveformDuration = Math.max(duration || 0, defaultExportEnd || 0, exportRangeEnd || 0);
+      const pointerWaveformDuration = waveformDuration;
 
       const asset = backgroundSlideDragRef.current;
       const dragTarget = asset ?? exportRangeDragRef.current;
@@ -993,7 +978,7 @@ export const PlayerControls = memo(function PlayerControls({
       window.removeEventListener('pointerup', handlePointerUp);
       window.removeEventListener('pointercancel', handlePointerUp);
     };
-  }, [isTimelineDragging, backgroundSlides, defaultExportEnd, dragPreviewRange, duration, exportRangeEnd, exportRangeStart, getWaveformOverlayElements, onBackgroundSlidesChange, onExportRangeChange, waveformOverlayMetrics]);
+  }, [isTimelineDragging, backgroundSlides, waveformDuration, dragPreviewRange, exportRangeEnd, exportRangeStart, getWaveformOverlayElements, onBackgroundSlidesChange, onExportRangeChange, waveformOverlayMetrics]);
 
   // Removed manual Sync effect since WaveSurfer syncs via the media element automatically.
   // UI time display is read directly from the audio element.
@@ -1051,7 +1036,7 @@ export const PlayerControls = memo(function PlayerControls({
   }, [scheduleWaveformHover, waveformDuration]);
   const getPointerTime = useCallback((clientX: number) => {
     const viewportRect = waveformRef.current?.getBoundingClientRect();
-    const pointerWaveformDuration = Math.max(duration || 0, defaultExportEnd || 0, exportRangeEnd || 0);
+    const pointerWaveformDuration = waveformDuration;
     if (!viewportRect || pointerWaveformDuration <= 0) {
       return 0;
     }
@@ -1060,9 +1045,9 @@ export const PlayerControls = memo(function PlayerControls({
     const relativeX = clientX - viewportRect.left + scrollLeft;
     const contentWidth = waveformOverlayMetrics.wrapperWidth || viewportRect.width;
     return relativeX / contentWidth * pointerWaveformDuration;
-  }, [defaultExportEnd, duration, exportRangeEnd, getWaveformOverlayElements, waveformOverlayMetrics.scrollLeft, waveformOverlayMetrics.wrapperWidth]);
+  }, [waveformDuration, getWaveformOverlayElements, waveformOverlayMetrics.scrollLeft, waveformOverlayMetrics.wrapperWidth]);
   const handleRealWaveformHover = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
-    if (waveformVisualDuration <= 0) {
+    if (waveformDuration <= 0) {
       scheduleWaveformHover(null);
       return;
     }
@@ -1073,9 +1058,9 @@ export const PlayerControls = memo(function PlayerControls({
     const scrollRatio = rect.width > 0 ? relativeX / rect.width : 0;
     const scrollLeft = waveformOverlayMetrics.scrollLeft;
     const absoluteX = Math.max(0, Math.min(contentWidth, scrollLeft + scrollRatio * rect.width));
-    const time = contentWidth > 0 ? (absoluteX / contentWidth) * waveformVisualDuration : 0;
+    const time = contentWidth > 0 ? (absoluteX / contentWidth) * waveformDuration : 0;
     scheduleWaveformHover({ x: relativeX, time });
-  }, [scheduleWaveformHover, waveformOverlayMetrics.scrollLeft, waveformOverlayMetrics.wrapperWidth, waveformVisualDuration]);
+  }, [scheduleWaveformHover, waveformOverlayMetrics.scrollLeft, waveformOverlayMetrics.wrapperWidth, waveformDuration]);
   const clearWaveformHover = useCallback(() => {
     if (hoverRafRef.current) {
       window.cancelAnimationFrame(hoverRafRef.current);
