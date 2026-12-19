@@ -44,6 +44,8 @@ contextBridge.exposeInMainWorld('electron', {
   getDroppedFilePath: (file: File) => webUtils.getPathForFile(file),
   readFile: (filePath: string) => ipcRenderer.invoke('read-file', filePath),
   readBinaryFile: (payload: string | { filePath: string; projectFilePath?: string | null }) => ipcRenderer.invoke('read-binary-file', payload),
+  readAudioFile: (payload: string | { filePath: string; projectFilePath?: string | null }) => ipcRenderer.invoke('read-audio-file', payload),
+  probeAudioDuration: (payload: { audioPath: string; projectFilePath?: string | null }) => ipcRenderer.invoke('probe-audio-duration', payload),
   generateAudioWaveformSamples: (payload: { audioPath: string; projectFilePath?: string | null }) => ipcRenderer.invoke('generate-audio-waveform-samples', payload),
   generateAudioVizGrid: (payload: { audioPath: string; projectFilePath?: string | null }) => ipcRenderer.invoke('generate-audio-viz-grid', payload),
   inspectProjectResources: (payload: { projectFilePath: string; resources: Array<{ id: string; value: string }> }) => ipcRenderer.invoke('inspect-project-resources', payload),

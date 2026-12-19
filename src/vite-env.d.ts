@@ -44,7 +44,9 @@ interface Window {
     getDroppedFilePath: (file: File) => string;
     readFile: (filePath: string) => Promise<string>;
     readBinaryFile: (payload: string | { filePath: string; projectFilePath?: string | null }) => Promise<Uint8Array | number[] | null>;
-    generateAudioWaveformSamples: (payload: { audioPath: string; projectFilePath?: string | null }) => Promise<Float32Array | null>;
+    readAudioFile: (payload: string | { filePath: string; projectFilePath?: string | null }) => Promise<{ bytes: Uint8Array | number[]; mimeType: string | null } | null>;
+    probeAudioDuration: (payload: { audioPath: string; projectFilePath?: string | null }) => Promise<number | null>;
+    generateAudioWaveformSamples: (payload: { audioPath: string; projectFilePath?: string | null }) => Promise<{ samples: Float32Array; durationSeconds: number } | null>;
     generateAudioVizGrid: (payload: { audioPath: string; projectFilePath?: string | null }) => Promise<ArrayBuffer | Uint8Array | null>;
     inspectProjectResources: (payload: { projectFilePath: string; resources: Array<{ id: string; value: string }> }) => Promise<Array<{ id: string; state: 'ok' | 'updated-relative' | 'missing'; resolvedValue: string; suggestedValue?: string }>>;
     writeFile: (filePath: string, content: string) => Promise<boolean>;

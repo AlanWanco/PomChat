@@ -52,7 +52,7 @@ const waveformFallbackTest = {
       value: {
         generateAudioWaveformSamples: async () => {
           fallbackCalls += 1;
-          return fallbackSamples;
+          return { samples: fallbackSamples, durationSeconds: 1 };
         },
       },
     });

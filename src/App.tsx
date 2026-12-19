@@ -1601,6 +1601,7 @@ function App() {
   const [loadingWaveform, setLoadingWaveform] = useState(false);
   const [desktopAudioLoadRevision, setDesktopAudioLoadRevision] = useState(0);
   const desktopAudioLoadRevisionRef = useRef(0);
+  const probedAudioDurationRef = useRef<number | null>(null);
   const [desktopAudioObjectUrl, setDesktopAudioObjectUrl] = useLiveState('');
   const [webAssContent, setWebAssContent, webAssContentRef] = useLiveState<string | null>(null);
   const webPresetInputRef = useRef<HTMLInputElement>(null);
@@ -3921,12 +3922,14 @@ function App() {
       if (!window.electron && (!Number.isFinite(audioRef.current.duration) || audioRef.current.duration <= 0)) {
         showToast(t('app.audioReloadRequired'));
       }
-      setDuration(audioRef.current.duration);
+      const probedDuration = probedAudioDurationRef.current;
+      const effectiveDuration = probedDuration && probedDuration > 0 ? probedDuration : audioRef.current.duration;
+      setDuration(effectiveDuration);
       const playbackKey = projectPath || config.assPath || config.audioPath;
       if (playbackKey) {
         const saved = config.ui?.playbackPositions || {};
         const time = saved[playbackKey];
-        if (typeof time === 'number' && time >= 0 && time <= audioRef.current.duration) {
+        if (typeof time === 'number' && time >= 0 && time <= effectiveDuration) {
           audioRef.current.currentTime = time;
           setCurrentTime(time);
         }
@@ -3935,8 +3938,14 @@ function App() {
   };
 
   const handleSeek = useCallback((time: number) => {
-    if (audioRef.current) audioRef.current.currentTime = time;
-    setCurrentTime(time);
+    const audio = audioRef.current;
+    if (audio) {
+      audio.currentTime = time;
+      const appliedTime = Number.isFinite(audio.currentTime) ? audio.currentTime : time;
+      setCurrentTime(appliedTime);
+    } else {
+      setCurrentTime(time);
+    }
     setSeekTick((prev) => prev + 1);
   }, []);
 
@@ -5722,6 +5731,7 @@ function App() {
 
     const rawLocalAudioPath = (config.audioPath || '').trim();
     const trimmed = rawLocalAudioPath;
+    probedAudioDurationRef.current = null;
     if (!trimmed || /^(https?:)?\/\//i.test(trimmed) || trimmed.startsWith('data:') || trimmed.startsWith('blob:')) {
       setDesktopAudioBlob(null);
       setDesktopAudioObjectUrl((prev) => {
@@ -5750,13 +5760,14 @@ function App() {
       : trimmed;
 
     setReadingAudio(true);
-    void window.electron.readBinaryFile({
+    void window.electron.readAudioFile({
       filePath: localFsPath,
       projectFilePath: projectPath || null,
-    }).then((bytes) => {
+    }).then((file) => {
       if (isStaleAudioLoad()) {
         return;
       }
+      const bytes = file?.bytes;
       if (!bytes || bytes.length === 0) {
         setDesktopAudioBlob(null);
         setDesktopAudioObjectUrl((prev) => {
@@ -5767,7 +5778,7 @@ function App() {
         });
         return;
       }
-      const blob = new Blob([new Uint8Array(bytes)], { type: guessAudioMimeType(localFsPath) });
+      const blob = new Blob([new Uint8Array(bytes)], { type: file?.mimeType || guessAudioMimeType(localFsPath) });
       setDesktopAudioBlob(blob);
       nextUrl = URL.createObjectURL(blob);
       setDesktopAudioObjectUrl((prev) => {
@@ -5790,6 +5801,21 @@ function App() {
       });
     }).finally(() => {
       if (!isStaleAudioLoad()) setReadingAudio(false);
+    });
+
+    // Raw ADTS AAC has no container duration; HTMLMediaElement reports a
+    // bitrate-based estimate, while the decoded waveform has the exact length.
+    void window.electron.probeAudioDuration({
+      audioPath: localFsPath,
+      projectFilePath: projectPath || null,
+    }).then((seconds) => {
+      if (isStaleAudioLoad() || typeof seconds !== 'number' || !Number.isFinite(seconds) || seconds <= 0) {
+        return;
+      }
+      probedAudioDurationRef.current = seconds;
+      setDuration(seconds);
+    }).catch((error) => {
+      console.error('Failed to probe audio duration:', error);
     });
 
     return () => {

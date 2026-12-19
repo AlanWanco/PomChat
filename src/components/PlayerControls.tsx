@@ -613,15 +613,17 @@ export const PlayerControls = memo(function PlayerControls({
 
       if (window.electron?.generateAudioWaveformSamples && waveformSourcePath) {
         try {
-          const samples = await window.electron.generateAudioWaveformSamples({
+          const decoded = await window.electron.generateAudioWaveformSamples({
             audioPath: waveformSourcePath,
             projectFilePath: waveformProjectPath,
           });
+          const samples = decoded?.samples;
           if (samples?.length && wavesurfer.current === waveformInstance) {
             const mediaDuration = Math.max(
               durationRef.current || 0,
               audioRef.current?.duration || 0,
               waveformInstance.getDuration() || 0,
+              decoded?.durationSeconds || 0,
             );
             const source = fallbackSrc || audioPath;
             await waveformInstance.load(source, [samples], mediaDuration);

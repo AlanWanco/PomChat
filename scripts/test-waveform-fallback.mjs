@@ -45,9 +45,10 @@ try {
   const audioFile = process.argv[2];
   if (audioFile) {
     const decoded = await decodeAudioWaveform(process.env.POMCHAT_FFMPEG_PATH || 'ffmpeg', audioFile);
-    assert(decoded.length > 0, 'FFmpeg must return waveform samples');
-    assert(decoded.some((sample) => Math.abs(sample) > 0.01), 'Waveform samples must preserve signal amplitude');
-    console.log(`PASS FFmpeg waveform decode: ${decoded.length} samples`);
+    assert(decoded.samples.length > 0, 'FFmpeg must return waveform samples');
+    assert(decoded.samples.some((sample) => Math.abs(sample) > 0.01), 'Waveform samples must preserve signal amplitude');
+    assert(decoded.durationSeconds > 0, 'FFmpeg decode must return the exact duration');
+    console.log(`PASS FFmpeg waveform decode: ${decoded.samples.length} samples (${decoded.durationSeconds.toFixed(3)}s)`);
   }
 
   const uiBundle = path.join(temporary, 'waveform-fallback.js');

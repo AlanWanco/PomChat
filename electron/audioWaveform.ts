@@ -54,7 +54,14 @@ export function parsePcm16WavSamples(input: Uint8Array): Float32Array {
   return samples;
 }
 
-export function decodeAudioWaveform(ffmpegPath: string, inputPath: string): Promise<Float32Array> {
+export interface DecodedAudioWaveform {
+  samples: Float32Array;
+  /** Exact decoded duration. Raw ADTS streams have no container duration, so
+   *  HTMLMediaElement estimates it from bitrate instead of the sample count. */
+  durationSeconds: number;
+}
+
+export function decodeAudioWaveform(ffmpegPath: string, inputPath: string): Promise<DecodedAudioWaveform> {
   return new Promise((resolve, reject) => {
     const ffmpeg = spawn(ffmpegPath, [
       '-hide_banner',
@@ -108,7 +115,11 @@ export function decodeAudioWaveform(ffmpegPath: string, inputPath: string): Prom
         }
 
         try {
-          resolve(parsePcm16WavSamples(Buffer.concat(chunks, outputLength)));
+          const samples = parsePcm16WavSamples(Buffer.concat(chunks, outputLength));
+          resolve({
+            samples,
+            durationSeconds: samples.length / SAMPLE_RATE,
+          });
         } catch (error) {
           reject(error);
         }

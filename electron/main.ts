@@ -78,12 +78,18 @@ function getAvatarGifTranscodeDir() {
   fs.mkdirSync(dir, { recursive: true });
   return dir;
 }
+function getAudioPreviewTranscodeDir() {
+  const dir = path.join(os.homedir(), '.config', 'pomchat', 'cache', 'audio-preview-transcodes');
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
 function getRemotionPersistentCacheDirs() {
   const cacheRoot = path.join(os.homedir(), '.config', 'pomchat', 'cache');
   return [
     path.join(cacheRoot, 'remotion-bundles'),
     path.join(cacheRoot, 'remotion-compositor-bin'),
     path.join(cacheRoot, 'background-video-transcodes'),
+    path.join(cacheRoot, 'audio-preview-transcodes'),
   ];
 }
 
@@ -1874,27 +1880,118 @@ ipcMain.handle('read-binary-file', async (_event, payload: string | { filePath: 
   return new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength);
 });
 
-ipcMain.handle('generate-audio-waveform-samples', async (_event, payload: { audioPath: string; projectFilePath?: string | null }) => {
-  if (!payload || typeof payload.audioPath !== 'string' || !payload.audioPath.trim()) {
+const decodedWaveformCache = new Map<string, { signature: string; samples: Float32Array; durationSeconds: number }>();
+const MAX_DECODED_WAVEFORM_CACHE = 4;
+
+async function getDecodedAudioWaveform(audioPath: string): Promise<{ samples: Float32Array; durationSeconds: number }> {
+  const stat = fs.statSync(audioPath);
+  const signature = `${stat.size}:${stat.mtimeMs}`;
+  const cached = decodedWaveformCache.get(audioPath);
+  if (cached?.signature === signature) {
+    return { samples: cached.samples, durationSeconds: cached.durationSeconds };
+  }
+  const decoded = await decodeAudioWaveform(resolveRemotionBinary('ffmpeg'), audioPath);
+  decodedWaveformCache.set(audioPath, { signature, ...decoded });
+  while (decodedWaveformCache.size > MAX_DECODED_WAVEFORM_CACHE) {
+    const oldestKey = decodedWaveformCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    decodedWaveformCache.delete(oldestKey);
+  }
+  return decoded;
+}
+
+const RAW_AAC_EXTENSIONS = new Set(['.aac', '.adts']);
+
+/** Chromium cannot compute an accurate duration or seekable range for raw ADTS
+ *  AAC, so losslessly remux it into an MP4 container for preview playback. */
+function prepareAudioFileForPreview(sourcePath: string): { filePath: string; mimeType: string | null } {
+  if (!RAW_AAC_EXTENSIONS.has(path.extname(sourcePath).toLowerCase())) {
+    return { filePath: sourcePath, mimeType: null };
+  }
+  const stat = fs.statSync(sourcePath);
+  const hash = crypto.createHash('sha1').update(`${sourcePath}:${stat.size}:${stat.mtimeMs}`).digest('hex');
+  const outputPath = path.join(getAudioPreviewTranscodeDir(), `${hash}.m4a`);
+  if (fs.existsSync(outputPath)) {
+    return { filePath: outputPath, mimeType: 'audio/mp4' };
+  }
+  const tempOutputPath = `${outputPath}.tmp-${process.pid}-${Date.now()}.m4a`;
+  try {
+    execFileSync(resolveRemotionBinary('ffmpeg'), [
+      '-y', '-hide_banner', '-loglevel', 'error',
+      '-i', sourcePath,
+      '-vn', '-map', '0:a:0',
+      '-c:a', 'copy',
+      '-movflags', '+faststart',
+      tempOutputPath,
+    ], { ...mediaProcessOptions, stdio: 'pipe' });
+    try {
+      fs.renameSync(tempOutputPath, outputPath);
+    } catch (renameError) {
+      fs.rmSync(tempOutputPath, { force: true });
+      if (!fs.existsSync(outputPath)) throw renameError;
+    }
+    return { filePath: outputPath, mimeType: 'audio/mp4' };
+  } catch (error) {
+    fs.rmSync(tempOutputPath, { force: true });
+    console.warn('[Audio] Failed to remux raw AAC for preview:', error);
+    return { filePath: sourcePath, mimeType: null };
+  }
+}
+
+function resolveAudioRequestPath(payload: string | { filePath?: string; audioPath?: string; projectFilePath?: string | null }) {
+  const rawPath = typeof payload === 'string' ? payload : (payload?.filePath || payload?.audioPath);
+  const projectFilePath = typeof payload === 'string' ? null : (payload?.projectFilePath || null);
+  if (!rawPath || typeof rawPath !== 'string' || !rawPath.trim()) {
     return null;
   }
-
-  let audioPath: string | null;
+  const candidatePath = projectFilePath
+    ? resolveProjectResourcePath(projectFilePath, rawPath)
+    : resolveAppFilePath(rawPath);
   try {
-    const projectFilePath = typeof payload.projectFilePath === 'string' ? payload.projectFilePath : null;
-    const candidatePath = projectFilePath
-      ? resolveProjectResourcePath(projectFilePath, payload.audioPath)
-      : payload.audioPath;
-    audioPath = resolveLocalMediaPath(candidatePath);
+    const audioPath = resolveLocalMediaPath(candidatePath);
     if (!audioPath || !fs.statSync(audioPath).isFile()) {
       return null;
     }
+    return audioPath;
   } catch {
     return null;
   }
+}
 
+ipcMain.handle('read-audio-file', async (_event, payload: string | { filePath: string; projectFilePath?: string | null }) => {
+  const audioPath = resolveAudioRequestPath(payload);
+  if (!audioPath) {
+    return null;
+  }
+  const prepared = prepareAudioFileForPreview(audioPath);
+  const buffer = fs.readFileSync(prepared.filePath);
+  return {
+    bytes: new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength),
+    mimeType: prepared.mimeType,
+  };
+});
+
+ipcMain.handle('probe-audio-duration', async (_event, payload: { audioPath: string; projectFilePath?: string | null }) => {
+  const audioPath = resolveAudioRequestPath(payload);
+  if (!audioPath) {
+    return null;
+  }
   try {
-    return await decodeAudioWaveform(resolveRemotionBinary('ffmpeg'), audioPath);
+    const decoded = await getDecodedAudioWaveform(audioPath);
+    return Number.isFinite(decoded.durationSeconds) && decoded.durationSeconds > 0 ? decoded.durationSeconds : null;
+  } catch (error) {
+    console.error('Failed to probe audio duration:', error);
+    return null;
+  }
+});
+
+ipcMain.handle('generate-audio-waveform-samples', async (_event, payload: { audioPath: string; projectFilePath?: string | null }) => {
+  const audioPath = resolveAudioRequestPath(payload);
+  if (!audioPath) {
+    return null;
+  }
+  try {
+    return await getDecodedAudioWaveform(audioPath);
   } catch (error) {
     console.error('Failed to generate waveform samples:', error);
     return null;
