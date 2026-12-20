@@ -28,7 +28,8 @@ import { useAssSubtitle, parseSubtitleSource } from './hooks/useAssSubtitle';
 import { translate, type Language } from './i18n';
 import { createThemeTokens, getScrollbarColors, getSecondaryThemeColor, getSecondaryTextColor, rgba } from './theme';
 import { buildFontFaceCss, createFontPresetFamilyName, findMatchingFontPresetId, formatFontFamilyValue, replaceFontPresetFamilyReferences, withCjkFontFallback, type FontPresetMap } from './fontPresets';
-import { Camera, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Redo2, Settings, Undo2, X } from 'lucide-react';
+import { PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Redo2, Settings, Undo2, X } from 'lucide-react';
+import { PreviewControls } from './components/PreviewControls';
 import { Tooltip } from './components/ui/Tooltip';
 import type { BackgroundSlideItem } from './remotion/types';
 import { AudioVizAsset } from './remotion/AudioVizAsset';
@@ -8798,6 +8799,7 @@ function App() {
                 secondaryThemeColor={secondaryThemeColor}
                 speakers={config.speakers}
                 onSeek={handleSeek} 
+                resolveAssetSrc={resolvePath}
                 onUpdateSubtitle={handleUpdateSubtitleStable}
                 onDuplicateSubtitle={handleDuplicateSubtitleStable}
                 onDeleteSubtitle={handleDeleteSubtitleStable}
@@ -8982,6 +8984,7 @@ function App() {
                   secondaryThemeColor={secondaryThemeColor}
                   speakers={config.speakers}
                   onSeek={handleSeek}
+                  resolveAssetSrc={resolvePath}
                   onUpdateSubtitle={handleUpdateSubtitleStable}
                   onDuplicateSubtitle={handleDuplicateSubtitleStable}
                   onDeleteSubtitle={handleDeleteSubtitleStable}
@@ -9067,17 +9070,11 @@ function App() {
             </div>
           )}
 
-          <div ref={previewAreaRef} className={`flex-1 min-w-0 min-h-0 relative z-35 ${isMobileWebLayout ? 'p-1' : 'p-8'} overflow-hidden`}>
+          <div ref={previewAreaRef} tabIndex={-1} className={`preview-area flex-1 min-w-0 min-h-0 relative z-35 ${isMobileWebLayout ? 'p-1' : 'p-8'} overflow-hidden`}>
+            <PreviewControls area={previewAreaRef} language={language} color={secondaryThemeColor}
+              duration={hasAudioSource && Number.isFinite(duration) ? duration : previewTimelineDuration} currentTime={currentTime} playing={isPlaying}
+              onPlayPause={handlePlayPausePlayer} onSeek={handleSeek} onCopy={handleCopyPreviewToClipboard} onError={showToast} />
             <div className="preview-fit relative flex h-full w-full items-center justify-center">
-              <button
-                type="button"
-                onClick={handleCopyPreviewToClipboard}
-                className="absolute bottom-1 left-1 z-30 rounded-full p-2.5 shadow-lg transition-opacity hover:opacity-80"
-                style={{ backgroundColor: rgba('#000000', isDarkMode ? 0.45 : 0.3) }}
-                title={t('app.previewCopied')}
-              >
-                <Camera size={18} style={{ color: secondaryTextColor }} />
-              </button>
               <div 
                 ref={previewFrameRef}
                 data-preview-canvas="true"
@@ -9526,7 +9523,7 @@ function App() {
               </div>
               </div>
             </div>
-            <div className="absolute inset-0 z-40 pointer-events-none">
+            <div className="preview-edit-overlay absolute inset-0 z-40 pointer-events-none">
               {[...backgroundSlidesBelowChat, ...backgroundSlidesAboveChat].map((slide: BackgroundSlideItem) => {
                 const box = slideEditBoxes[slide.id];
                 if (!box) return null;
@@ -9853,6 +9850,7 @@ function App() {
                     secondaryThemeColor={secondaryThemeColor}
                     speakers={config.speakers}
                     onSeek={handleSeek}
+                    resolveAssetSrc={resolvePath}
                     onUpdateSubtitle={handleUpdateSubtitleStable}
                     onDuplicateSubtitle={handleDuplicateSubtitleStable}
                     onDeleteSubtitle={handleDeleteSubtitleStable}
