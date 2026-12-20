@@ -22,6 +22,16 @@ PomChat Studio 可以把播客、广播和多人对话做成聊天气泡视频�
 
 [下载桌面版](https://github.com/AlanWanco/PomChat/releases/latest) · [在线体验](https://alanwanco.github.io/PomChat/) · [English](./README.en.md)
 
+## 界面预览
+
+**深色模式 · 鬼头明里聊名古屋之行**
+
+![PomChat 深色模式，左侧为紧凑字幕列表，中间预览鬼头明里的广播片段，右侧为角色设置](./docs/screenshots/editor-dark.webp)
+
+**日间模式 · 矢野妃菜喜聊 15fes 后台趣事**
+
+![PomChat 日间模式，左侧为字幕卡片，中间预览 HINATUNE 广播片段，右侧为气泡设置](./docs/screenshots/editor-light.webp)
+
 ## 下载安装
 
 在 [GitHub Releases](https://github.com/AlanWanco/PomChat/releases) 展开 **Assets**，按系统和处理器选择文件。网页版支持导入、编辑和预览，导出视频请使用桌面版。

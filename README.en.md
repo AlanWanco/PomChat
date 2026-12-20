@@ -17,6 +17,16 @@ PomChat Studio turns podcasts, radio shows, and conversations into chat videos. 
 
 [Download the desktop app](https://github.com/AlanWanco/PomChat/releases/latest) · [Online demo](https://alanwanco.github.io/PomChat/) · [简体中文](./README.md)
 
+## Screenshots
+
+**Dark mode · Akari Kito on her trip to Nagoya**
+
+![PomChat in dark mode with a compact subtitle list, a radio preview, and speaker settings](./docs/screenshots/editor-dark.webp)
+
+**Light mode · Hinaki Yano shares backstage stories from 15fes**
+
+![PomChat in light mode with subtitle cards, a HINATUNE radio preview, and bubble settings](./docs/screenshots/editor-light.webp)
+
 ## Download and Install
 
 Open **Assets** on [GitHub Releases](https://github.com/AlanWanco/PomChat/releases) and choose the file for your system and processor. The web app supports importing, editing, and previewing projects. Use the desktop app to export video.
