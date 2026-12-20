@@ -155,7 +155,7 @@ try {
   state = (await invoke('state')).value;
   assert.equal(state.phase, 'failed');
   assert(state.logs.length > 0 && state.errorDetail, 'An exit with no command output or BVID must explain the failure');
-  assert.equal((await invoke('upload', request(video))).ok, true);
+  assert.equal((await invoke('upload', { ...request(video), postUpload: { checkSubmission: true } })).ok, true);
   child.data('Submitted BV1abC2deF34\n');
   child.exit(0);
   await new Promise((resolve) => setImmediate(resolve));
@@ -163,6 +163,11 @@ try {
   assert.equal(state.phase, 'success', 'Normal successful uploads must stay successful');
   assert.equal(state.errorDetail, undefined);
   assert.equal(state.bvid, 'BV1abC2deF34');
+  assert(states.some(snapshot => snapshot.submissionChecks.some(check => check.status === 'checking')), 'The first review request must be visible');
+  assert.equal(state.submissionChecks[0].status, 'accessible');
+  assert.equal(state.submissionChecks[0].bvid, state.bvid);
+  assert.equal(state.submissionChecks[0].attempt, 1);
+  assert(state.submissionChecks[0].updatedAt > 0);
 
   const secondVideo = path.join(temporary, 'second-video.mp4');
   writeFileSync(secondVideo, Buffer.from('synthetic-video-two'));

@@ -8,7 +8,7 @@ import os from 'node:os';
 import type { IPty } from 'node-pty';
 import {
   BILIUP_DEFAULT_PROJECT_FOLDER_TEMPLATE, idleBiliupState, isBiliupVideoPath, normalizeBiliupPreferences, supportsBiliupSeasons, validateBiliupTemplate,
-  type BiliupPostUploadOptions, type BiliupState, type BiliupCheck, type BiliupLineTestResult, type BiliupPreferences, type BiliupUploadRequest,
+  type BiliupPostUploadOptions, type BiliupState, type BiliupCheck, type BiliupLineTestResult, type BiliupPreferences, type BiliupUploadRequest, type SubmissionCheck,
 } from '../src/biliup';
 import { buildBiliupUploadArgs, extractBiliupBvid, extractBiliupFailureDetail, extractBiliupProgressDetails, parseBiliupJsonOutput, parseBiliupProgress, plainTerminalLine, redactBiliupLine } from './biliupProtocol';
 import { translate } from '../src/i18n';
@@ -234,10 +234,24 @@ export function registerBiliup(getContents: () => WebContents | undefined) {
     appendUploadLog(bvid, zh ? `开始检查 ${bvid} 是否通过审核（每 30 秒检查一次，最多 4 小时）` : `Checking ${bvid} for approval (every 30 seconds, up to 4 hours)`);
     const deadline = Date.now() + BILIUP_SUBMISSION_CHECK_TIMEOUT_MS;
     let networkFailures = 0;
+    let attempt = 0;
+    const report = (status: SubmissionCheck['status']) => {
+      // Keep other active submissions visible even when a new upload starts.
+      const next = { bvid, status, attempt, updatedAt: Date.now() };
+      const checks = state.submissionChecks;
+      update({ submissionChecks: checks.some(check => check.bvid === bvid)
+        ? checks.map(check => check.bvid === bvid ? next : check)
+        : [...checks.filter(check => submissionChecks.has(check.bvid)), next] });
+    };
     try {
       while (!monitor.cancelled && Date.now() < deadline) {
+        attempt += 1;
+        report('checking');
         try {
-          if (!monitor.cancelled && await isBilibiliSubmissionApproved(bvid)) {
+          const accessible = await isBilibiliSubmissionApproved(bvid);
+          if (monitor.cancelled) return;
+          if (accessible) {
+            report('accessible');
             appendUploadLog(bvid, localizedPostUploadMessage(options, `投稿 ${bvid} 已通过审核并可访问`, `Submission ${bvid} is approved and accessible`));
             if (Notification.isSupported()) {
               const notification = new Notification({
@@ -249,7 +263,10 @@ export function registerBiliup(getContents: () => WebContents | undefined) {
             return;
           }
           networkFailures = 0;
+          report('pending');
         } catch {
+          if (monitor.cancelled) return;
+          report('retrying');
           networkFailures += 1;
           if (networkFailures === 1 || networkFailures % 5 === 0) {
             appendUploadLog(bvid, zh ? '检查投稿状态时网络请求失败，将继续重试' : 'The submission status request failed; retrying');
@@ -257,7 +274,10 @@ export function registerBiliup(getContents: () => WebContents | undefined) {
         }
         await new Promise<void>((resolve) => setTimeout(resolve, BILIUP_SUBMISSION_CHECK_INTERVAL_MS));
       }
-      if (!monitor.cancelled) appendUploadLog(bvid, zh ? `已停止检查 ${bvid}，在 4 小时内未确认审核通过` : `Stopped checking ${bvid}; approval was not confirmed within 4 hours`);
+      if (!monitor.cancelled) {
+        report('timeout');
+        appendUploadLog(bvid, zh ? `已停止检查 ${bvid}，在 4 小时内未确认审核通过` : `Stopped checking ${bvid}; approval was not confirmed within 4 hours`);
+      }
     } finally {
       if (submissionChecks.get(bvid) === monitor) submissionChecks.delete(bvid);
     }
@@ -609,7 +629,7 @@ export function registerBiliup(getContents: () => WebContents | undefined) {
     if (active || checking) return fail('busy');
     const job: Job = { cancelled: false };
     active = job;
-    state = { ...idleBiliupState, logs: [], kind, busy: true, phase: 'starting' };
+    state = { ...idleBiliupState, submissionChecks: state.submissionChecks.filter(check => submissionChecks.has(check.bvid)), logs: [], kind, busy: true, phase: 'starting' };
     publish();
     job.timer = setTimeout(() => { if (active === job) stop('timeout'); }, kind === 'login' ? 5 * 60_000 : 24 * 3600_000);
     return job;

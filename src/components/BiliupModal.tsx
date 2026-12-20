@@ -305,6 +305,19 @@ export function BiliupDirectorySettings({ language, isDarkMode, themeColor, seco
   </div>;
 }
 
+function SubmissionCheckStatus({ language }: { language: Language }) {
+  const { submissionChecks } = useBiliupProgress();
+  if (!submissionChecks.length) return null;
+  return <div role="status" className="ml-6 space-y-1 text-xs leading-5 select-text">
+    {submissionChecks.map(check => <p key={check.bvid} className="break-words">
+      <span className="font-mono">{check.bvid}</span> · {translate(language, `biliup.review.${check.status}`)}
+      <span className="ml-2 inline-block opacity-75">{translate(language, 'biliup.review.attempt', {
+        count: check.attempt, time: new Date(check.updatedAt).toLocaleTimeString(language, { hour12: false }),
+      })}</span>
+    </p>)}
+  </div>;
+}
+
 export function BiliupPostUploadSettings({ language, isDarkMode, themeColor, secondaryThemeColor }: Appearance) {
   const biliup = useBiliupActions();
   const flowState = useBiliupFlowState();
@@ -373,6 +386,7 @@ export function BiliupPostUploadSettings({ language, isDarkMode, themeColor, sec
       <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0" style={{ accentColor: secondaryThemeColor }} checked={biliup.preferences.checkSubmission} disabled={disabled} onChange={(event) => savePreferences({ checkSubmission: event.target.checked })} />
       <span><span className="font-medium">{t('biliup.checkSubmission')}</span><span className="mt-0.5 block opacity-70">{t('biliup.checkSubmissionHint')}</span></span>
     </label>
+    <SubmissionCheckStatus language={language} />
   </section>;
 }
 
