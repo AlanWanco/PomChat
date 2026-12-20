@@ -5906,11 +5906,13 @@ function App() {
     )
   ), [fontPresets, cachedRemoteAssets, projectPath]);
   const backgroundSlides = Array.isArray(config.background?.slides) ? config.background.slides : [];
-  const audioVizSlideCount = backgroundSlides.filter((slide: BackgroundSlideItem) => slide.type === 'audio-viz').length;
+  const hasAudioViz = backgroundSlides.some((slide: BackgroundSlideItem) => slide.type === 'audio-viz');
+  // Keep the same source key when selected templates become project slides.
+  const importingAudioViz = importProjectSettingsDialog?.templates.some(({ selected, slide }) => selected && slide.type === 'audio-viz');
   const [audioVizGrid, setAudioVizGrid] = useState<AudioVizGrid | null>(null);
   const [audioVizStatus, setAudioVizStatus] = useState<'idle' | 'analyzing' | 'ready' | 'unavailable'>('idle');
   const audioVizCacheRef = useRef<{ source: string; grid: AudioVizGrid } | null>(null);
-  const audioVizSourceKey = audioVizSlideCount > 0
+  const audioVizSourceKey = hasAudioViz || importingAudioViz
     ? (desktopLocalAudioSource ? `desktop:${projectPath || ''}:${config.audioPath}` : resolvedAudioPath ? `browser:${resolvedAudioPath}` : '')
     : '';
 
@@ -5986,6 +5988,11 @@ function App() {
       controller.abort();
     };
   }, [audioVizSourceKey, config.audioPath, desktopLocalAudioSource, projectPath, resolvedAudioPath]);
+
+  const audioVizNotice = hasAudioViz && audioVizSourceKey && (
+    audioVizStatus === 'analyzing' ? t('project.audioVizAnalyzing')
+      : audioVizStatus === 'unavailable' ? t('app.audioVizFailed') : null
+  );
 
   const activeInsertImageSlide = backgroundSlides.find((slide: BackgroundSlideItem) => slide.id === activeInsertImageId) || null;
   const enterInsertImageEditMode = useCallback((id: string) => {
@@ -8927,8 +8934,8 @@ function App() {
               </Tooltip>
             </div>
             <div className="flex min-w-0 items-center gap-4">
-              <div className="truncate text-xs px-2 py-1 rounded border" style={{ color: uiTheme.textMuted, backgroundColor: uiTheme.panelBgSubtle, borderColor: `${secondaryThemeColor}44`, boxShadow: isMobileWebLayout ? undefined : `0 2px 10px ${secondaryThemeColor}14` }}>
-                {canvasWidth}x{canvasHeight} ({aspectLabel}) @ {config.fps}FPS
+              <div role="status" className="truncate text-xs px-2 py-1 rounded border" title={audioVizStatus === 'unavailable' && audioVizNotice ? t('project.audioVizAnalysisUnavailable') : undefined} style={{ color: audioVizNotice ? uiTheme.text : uiTheme.textMuted, backgroundColor: uiTheme.panelBgSubtle, borderColor: `${secondaryThemeColor}44`, boxShadow: isMobileWebLayout ? undefined : `0 2px 10px ${secondaryThemeColor}14` }}>
+                {audioVizNotice || `${canvasWidth}x${canvasHeight} (${aspectLabel}) @ ${config.fps}FPS`}
               </div>
               {!isMobileWebLayout && (
                 <Tooltip {...toolbarTooltip} content={t('stylePanel.hint')} width="max-content">
