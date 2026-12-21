@@ -70,6 +70,7 @@ If you already have audio and subtitles, PomChat Studio is designed to handle th
 - Read and write project files locally through Electron
 - The web version can also be used as an ASS subtitle content viewer
 - The desktop edition can configure biliup for QR/SMS login, submission templates, real upload progress, and post-export auto-submission
+- The Windows taskbar and macOS Dock keep showing upload progress after you close the biliup window. During an export, they show export progress first, then return to any upload still in progress.
 
 ## Main Features
 

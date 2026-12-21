@@ -131,7 +131,7 @@ interface Job {
   forcedError?: string;
 }
 
-export function registerBiliup(getContents: () => WebContents | undefined) {
+export function registerBiliup(getContents: () => WebContents | undefined, setUploadProgress: (percent: number | null) => void) {
   let state: BiliupState = { ...idleBiliupState, logs: [] };
   let active: Job | null = null;
   let checking = false;
@@ -139,6 +139,7 @@ export function registerBiliup(getContents: () => WebContents | undefined) {
   const submissionChecks = new Map<string, { cancelled: boolean }>();
 
   const publish = () => {
+    if (state.kind === 'upload') setUploadProgress(state.busy ? state.progress ?? 0 : null);
     const contents = getContents();
     if (contents && !contents.isDestroyed()) contents.send('biliup-state', state);
   };

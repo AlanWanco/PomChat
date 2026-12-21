@@ -60,7 +60,8 @@ globalThis.fetch = async (url) => {
 try {
   const outfile = path.join(temporary, 'biliup.mjs');
   await build({
-    entryPoints: ['electron/biliup.ts'], outfile, bundle: true, platform: 'node', format: 'esm',
+    stdin: { contents: `export { registerBiliup } from './electron/biliup'; export { createNativeProgress } from './electron/nativeProgress';`, resolveDir: process.cwd() },
+    outfile, bundle: true, platform: 'node', format: 'esm',
     plugins: [{
       name: 'synthetic-biliup-runtime',
       setup(builder) {
@@ -97,8 +98,10 @@ try {
       },
     }],
   });
-  const { registerBiliup } = await import(pathToFileURL(outfile).href);
-  registerBiliup(() => contents);
+  const { registerBiliup, createNativeProgress } = await import(pathToFileURL(outfile).href);
+  const bars = [];
+  const progress = createNativeProgress(() => ({ isDestroyed: () => false, setProgressBar: value => bars.push(value) }));
+  registerBiliup(() => contents, progress.setUpload);
   const invoke = (name, ...args) => handlers.get(`biliup-${name}`)({ sender: contents }, ...args);
   const directory = path.join(temporary, 'runtime');
   mkdirSync(directory);
@@ -138,6 +141,16 @@ try {
   assert.equal(spawnCount, 0);
 
   assert.equal((await invoke('upload', request(video))).ok, true);
+  assert.equal(bars.at(-1), 0);
+  child.data('17% 563.58 MiB/3.24 GiB\r');
+  await new Promise(resolve => setTimeout(resolve, 150));
+  assert(Math.abs(bars.at(-1) - 0.17) < 0.001, 'Desktop progress must match the byte ratio shown by biliup');
+  progress.setExport(0.6);
+  child.data('42%\r');
+  await new Promise(resolve => setTimeout(resolve, 150));
+  assert.equal(bars.at(-1), 0.6);
+  progress.setExport(null);
+  assert.equal(bars.at(-1), 0.42);
   child.data('ERROR: failed at 100%: connection reset synthetic-private-cookie');
   child.exit(1);
   for (let attempt = 0; attempt < 20; attempt += 1) {
@@ -146,6 +159,7 @@ try {
     if (!state.busy) break;
   }
   assert.equal(state.phase, 'failed');
+  assert.equal(bars.at(-1), -1, 'Failed upload clears the native bar');
   assert(state.errorDetail.includes('connection reset'), 'Errors containing progress percentages and no final newline must survive');
   assert(!JSON.stringify(state).includes('synthetic-private-cookie'), 'Credential values must stay redacted');
 
@@ -165,6 +179,7 @@ try {
   assert.equal(state.bvid, 'BV1abC2deF34');
   assert(states.some(snapshot => snapshot.submissionChecks.some(check => check.status === 'checking')), 'The first review request must be visible');
   assert.equal(state.submissionChecks[0].status, 'accessible');
+  assert.equal(bars.at(-1), -1, 'Review polling must not keep the upload bar visible');
   assert.equal(state.submissionChecks[0].bvid, state.bvid);
   assert.equal(state.submissionChecks[0].attempt, 1);
   assert(state.submissionChecks[0].updatedAt > 0);
@@ -229,10 +244,14 @@ try {
   failureMode = '';
 
   assert.equal((await invoke('upload', request(video))).ok, true);
+  progress.setExport(0.7);
   await invoke('cancel');
   await new Promise((resolve) => setImmediate(resolve));
   state = (await invoke('state')).value;
   assert.equal(state.phase, 'cancelled');
+  assert.equal(bars.at(-1), 0.7, 'Upload cancellation must not clear export progress');
+  progress.setExport(null);
+  assert.equal(bars.at(-1), -1);
   assert.equal(state.errorDetail, undefined, 'A user cancellation must not produce an upload error');
   assert(execCalls.some((args) => args.includes('season') && args.includes('list') && args.includes('--json')), 'Collection browsing must use the documented biliup season JSON command');
   console.log('PASS biliup runtime: version gate, public video P lookup, season JSON browsing, missing video/cover, preflight logs, partial terminal errors, redaction, empty output, unsupported arguments, PTY errors, cancellation and success');
