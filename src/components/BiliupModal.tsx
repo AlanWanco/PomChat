@@ -501,7 +501,11 @@ export const BiliupModal = memo(function BiliupModal({ language, isDarkMode, the
   const [uploadFilePath, setUploadFilePath] = useState('');
   const [uploadFilePaths, setUploadFilePaths] = useState<string[]>([]);
   const [uploadFileError, setUploadFileError] = useState('');
-  const [uploadConfirmation, setUploadConfirmation] = useState<{ template: BiliupTemplate; filePaths: string[]; seasonSectionId: string; seasonSectionLabel: string; mode: 'new' | 'append'; targetVideoId: string } | null>(null);
+  const [uploadConfirmation, setUploadConfirmation] = useState<{
+    directory: string; accountName: string; username?: string;
+    template: BiliupTemplate; filePaths: string[]; seasonSectionId: string; seasonSectionLabel: string;
+    mode: 'new' | 'append'; targetVideoId: string;
+  } | null>(null);
   const [uploadMode, setUploadMode] = useState<'new' | 'append'>('new');
   const [appendTargetVideoId, setAppendTargetVideoId] = useState('');
   const [appendTargetLookupState, setAppendTargetLookupState] = useState<'empty' | 'loading' | 'valid' | 'invalid'>('empty');
@@ -749,15 +753,27 @@ export const BiliupModal = memo(function BiliupModal({ language, isDarkMode, the
   const uploadSelectedFile = () => {
     const filePaths = uploadFilePaths.length ? uploadFilePaths : [uploadFilePath];
     if (!canUploadDraft || filePaths.some((path) => !isVideoPath(path)) || uploadFileError) return;
-    setUploadConfirmation({ template: { ...draft }, filePaths, seasonSectionId: uploadMode === 'new' ? selectedAccount?.seasonSectionId || '' : '', seasonSectionLabel: selectedSectionLabel, mode: uploadMode, targetVideoId: appendTargetVideoId });
+    const directory = preferences.directory;
+    setUploadConfirmation({
+      directory, accountName: selectedAccount?.name || '', template: { ...draft }, filePaths,
+      seasonSectionId: uploadMode === 'new' ? selectedAccount?.seasonSectionId || '' : '',
+      seasonSectionLabel: selectedSectionLabel, mode: uploadMode, targetVideoId: appendTargetVideoId,
+    });
+    void perform(async () => {
+      const result = unwrapBiliup(await window.electron.biliup.check(directory));
+      setCheck(result);
+      if (result.cookieOk && result.username) {
+        setUploadConfirmation(current => current && { ...current, username: result.username });
+      }
+    });
   };
   const confirmUpload = () => {
     if (!uploadConfirmation) return;
-    const { template, filePaths, seasonSectionId, mode, targetVideoId } = uploadConfirmation;
+    const { directory, template, filePaths, seasonSectionId, mode, targetVideoId } = uploadConfirmation;
     setUploadConfirmation(null);
     setActiveUploadTitle(mode === 'new' ? template.title : '');
     void perform(async () => {
-      await biliup.upload({ directory: preferences.directory, template, mode, targetVideoId, seasonSectionId }, filePaths[0], filePaths);
+      await biliup.upload({ directory, template, mode, targetVideoId, seasonSectionId }, filePaths[0], filePaths);
     });
   };
   const testUploadLines = () => void perform(async () => {
@@ -999,6 +1015,11 @@ export const BiliupModal = memo(function BiliupModal({ language, isDarkMode, the
             <div className="min-w-0">
               <h3 id="biliup-upload-confirm-title" className="text-xl font-semibold">{t(uploadConfirmation.mode === 'new' ? 'biliup.uploadConfirmTitle' : 'biliup.appendConfirmTitle')}</h3>
               <p className="mt-1 text-sm" style={{ color: theme.textMuted }}>{t(uploadConfirmation.mode === 'new' ? 'biliup.uploadConfirm' : 'biliup.appendConfirm')}</p>
+              <p role="status" className="mt-2 text-sm [overflow-wrap:anywhere]">
+                <span className="mr-2" style={{ color: theme.textMuted }}>{t('biliup.submissionAccount')}</span>
+                <strong style={{ color: secondaryTextColor }}>{uploadConfirmation.username || uploadConfirmation.accountName || '—'}</strong>
+                {!uploadConfirmation.username && <span className="ml-2 text-xs">{t(working ? 'biliup.checkingAccount' : 'biliup.unverifiedAccount')}</span>}
+              </p>
             </div>
           </div>
           <button type="button" className="rounded-full p-2 transition-colors hover:opacity-75" style={{ backgroundColor: isDarkMode ? `${themeColor}16` : `${themeColor}08`, color: theme.textMuted }} aria-label={t('settings.close')} onClick={() => setUploadConfirmation(null)}><X size={16} /></button>
