@@ -86,6 +86,8 @@ const applyWaveformShadowStyles = (container: HTMLDivElement | null, accent: str
     host.shadowRoot.appendChild(scrollbarStyle);
   }
   scrollbarStyle.textContent = `
+    .scroll { overflow-x: auto !important; }
+    .scroll::after { content: ''; display: block; width: var(--timeline-width, 0px); }
     ::-webkit-scrollbar { height: 6px; }
     ::-webkit-scrollbar-track { background: transparent; }
     ::-webkit-scrollbar-thumb { background: var(--podchat-scrollbar-thumb, ${rgba(accent, 0.45)}); border-radius: 10px; }
@@ -259,7 +261,6 @@ export const PlayerControls = memo(function PlayerControls({
   const onEditingSubChangeRef = useRef(onEditingSubChange);
   
   const waveformRef = useRef<HTMLDivElement>(null);
-  const durationRef = useRef(duration);
   const onSeekRef = useRef(onSeek);
   const onWaveformZoomLevelChangeRef = useRef(onWaveformZoomLevelChange);
   const waveformAppearanceRef = useRef({
@@ -306,14 +307,21 @@ export const PlayerControls = memo(function PlayerControls({
   const displayedExportRangeEnd = dragPreviewRange?.end ?? exportRangeEnd;
   const formattedExportRangeStart = formatTime(displayedExportRangeStart);
   const formattedExportRangeEnd = formatTime(displayedExportRangeEnd);
-  const waveformDuration = Math.max(duration || 0, defaultExportEnd || 0, displayedExportRangeEnd || 0);
-  const waveformVisualDuration = audioPath ? Math.max(duration || 0, 0) : waveformDuration;
+  const [decodedDuration, setDecodedDuration] = useState(0);
+  const waveformDuration = audioPath && isWaveformReady ? decodedDuration : 0;
+  // Keep the committed range as the scale while its end handle is moving.
+  const timelineDuration = Math.max(
+    waveformDuration || (audioPath && Number.isFinite(duration) ? duration : 0),
+    defaultExportEnd || 0,
+    exportRangeEnd || 0,
+    backgroundSlides.reduce((end, slide) => Math.max(end, slide.end || 0), 0),
+  );
   const overlayTrackWidth = waveformOverlayMetrics.wrapperWidth || waveformOverlayMetrics.viewportWidth || 0;
   const hasScrollableWaveform = waveformOverlayMetrics.wrapperWidth > waveformOverlayMetrics.viewportWidth + 1;
   const waveformViewportWidth = waveformOverlayMetrics.viewportWidth || waveformOverlayMetrics.wrapperWidth || 0;
-  const clampedLiveCurrentTime = Math.max(0, Math.min(liveCurrentTime, waveformVisualDuration || 0));
-  const waveformContentX = waveformVisualDuration > 0 && overlayTrackWidth > 0
-    ? (clampedLiveCurrentTime / waveformVisualDuration) * overlayTrackWidth
+  const clampedLiveCurrentTime = Math.max(0, Math.min(liveCurrentTime, timelineDuration || 0));
+  const waveformContentX = timelineDuration > 0 && overlayTrackWidth > 0
+    ? (clampedLiveCurrentTime / timelineDuration) * overlayTrackWidth
     : 0;
   const visiblePlayheadX = hasScrollableWaveform
     ? waveformContentX - waveformOverlayMetrics.scrollLeft
@@ -325,10 +333,10 @@ export const PlayerControls = memo(function PlayerControls({
   const fixedPlayheadX = canCenterPlayheadWhilePlaying
     ? waveformViewportWidth / 2
     : visiblePlayheadX;
-  const clampedExportStart = waveformDuration > 0 ? Math.max(0, Math.min(displayedExportRangeStart, waveformDuration)) : 0;
-  const clampedExportEnd = waveformDuration > 0 ? Math.max(clampedExportStart, Math.min(displayedExportRangeEnd, waveformDuration)) : 0;
-  const rangeLeft = waveformDuration > 0 ? clampedExportStart / waveformDuration * overlayTrackWidth - waveformOverlayMetrics.scrollLeft : 0;
-  const rangeRight = waveformDuration > 0 ? clampedExportEnd / waveformDuration * overlayTrackWidth - waveformOverlayMetrics.scrollLeft : 0;
+  const clampedExportStart = timelineDuration > 0 ? Math.max(0, Math.min(displayedExportRangeStart, timelineDuration)) : 0;
+  const clampedExportEnd = timelineDuration > 0 ? Math.max(clampedExportStart, Math.min(displayedExportRangeEnd, timelineDuration)) : 0;
+  const rangeLeft = timelineDuration > 0 ? clampedExportStart / timelineDuration * overlayTrackWidth - waveformOverlayMetrics.scrollLeft : 0;
+  const rangeRight = timelineDuration > 0 ? clampedExportEnd / timelineDuration * overlayTrackWidth - waveformOverlayMetrics.scrollLeft : 0;
   // Split the hit areas even when both endpoints occupy the same pixel.
   const handleSplit = Math.max(handleTarget, Math.min(waveformViewportWidth - handleTarget, (rangeLeft + rangeRight) / 2));
   const { backgroundSlidesBelow, backgroundSlidesAbove } = useMemo(() => ({
@@ -363,25 +371,25 @@ export const PlayerControls = memo(function PlayerControls({
         ]
   ), [isBackgroundSlideTrackCollapsed, backgroundSlidesAbove, backgroundSlidesBelow]);
   const backgroundSlideBars = useMemo(() => (
-    waveformDuration > 0
+    timelineDuration > 0
       ? [
           ...backgroundSlidesAbove.map((slide, index) => ({
             ...slide,
             group: 'overlay' as const,
             trackIndex: index,
-            left: `${Math.max(0, Math.min(100, (slide.start / waveformDuration) * 100))}%`,
-            width: `${Math.max(0, Math.min(100, ((Math.max(slide.end, slide.start) - slide.start) / waveformDuration) * 100))}%`,
+            left: `${Math.max(0, Math.min(100, (slide.start / timelineDuration) * 100))}%`,
+            width: `${Math.max(0, Math.min(100, ((Math.max(slide.end, slide.start) - slide.start) / timelineDuration) * 100))}%`,
           })),
           ...backgroundSlidesBelow.map((slide, index) => ({
             ...slide,
             group: 'background' as const,
             trackIndex: index,
-            left: `${Math.max(0, Math.min(100, (slide.start / waveformDuration) * 100))}%`,
-            width: `${Math.max(0, Math.min(100, ((Math.max(slide.end, slide.start) - slide.start) / waveformDuration) * 100))}%`,
+            left: `${Math.max(0, Math.min(100, (slide.start / timelineDuration) * 100))}%`,
+            width: `${Math.max(0, Math.min(100, ((Math.max(slide.end, slide.start) - slide.start) / timelineDuration) * 100))}%`,
           })),
         ]
       : []
-  ), [backgroundSlidesAbove, backgroundSlidesBelow, waveformDuration]);
+  ), [backgroundSlidesAbove, backgroundSlidesBelow, timelineDuration]);
   const hasStartRangeSubtitle = Boolean(rangeSubtitle && rangeSubtitle.start >= 0);
   const hasEndRangeSubtitle = Boolean(rangeSubtitle && rangeSubtitle.end >= 0);
   const rangeTooltipStyle = {
@@ -409,10 +417,6 @@ export const PlayerControls = memo(function PlayerControls({
     wavesurfer.current?.zoom(clamped);
     applyZoomLevel(clamped);
   }, [applyZoomLevel, minZoom]);
-
-  useEffect(() => {
-    durationRef.current = duration;
-  }, [duration]);
 
   useEffect(() => {
     onSeekRef.current = onSeek;
@@ -541,6 +545,7 @@ export const PlayerControls = memo(function PlayerControls({
       height: initialAppearance.height,
       normalize: true,
       minPxPerSec: 50,
+      fillParent: false,
     });
 
     const syncShadowStyles = () => {
@@ -548,36 +553,19 @@ export const PlayerControls = memo(function PlayerControls({
     };
 
     wavesurfer.current.on('ready', () => {
+      window.clearTimeout(readyResetTimer);
       setIsWaveformReady(true);
       syncShadowStyles();
     });
     const styleTimer1 = window.setTimeout(syncShadowStyles, 100);
     const styleTimer2 = window.setTimeout(syncShadowStyles, 500);
 
-    // Calculate minimum zoom to fit the entire audio
-    wavesurfer.current.on('decode', () => {
-      if (wavesurfer.current) {
-        const dur = Math.max(durationRef.current || 0, wavesurfer.current.getDuration() || 0);
-        if (dur > 0) {
-          const containerWidth = waveformContainer.clientWidth;
-          const calculatedMin = containerWidth / dur;
-          setMinZoom((previous) => previous === calculatedMin ? previous : calculatedMin);
-
-          if (!hasUserAdjustedZoomRef.current) {
-            applyZoomLevel(calculatedMin);
-            wavesurfer.current.zoom(calculatedMin);
-          } else if ((wavesurfer.current.options.minPxPerSec || 0) < calculatedMin) {
-            applyZoomLevel(calculatedMin);
-            wavesurfer.current.zoom(calculatedMin);
-          }
-        }
-      }
+    wavesurfer.current.on('decode', (seconds) => {
+      setDecodedDuration(seconds);
     });
-    
+
     wsRegions.current = wavesurfer.current.registerPlugin(RegionsPlugin.create());
 
-    // Let WaveSurfer decode the source directly so containers like M4A
-    // can still produce peaks even when playback is handled elsewhere.
     const waveformInstance = wavesurfer.current;
     // A media error before loadedmetadata can leave WaveSurfer's load promise pending.
     // Decode failures still go through the fallback chain below.
@@ -587,56 +575,48 @@ export const PlayerControls = memo(function PlayerControls({
     };
     media.addEventListener('error', finishLoading, { once: true });
     onWaveformLoadingChange?.(true);
-    const loadWaveform = audioBlob
-      ? waveformInstance.loadBlob(audioBlob)
-      : waveformInstance.load(audioPath);
-
-    void loadWaveform.catch(async (error) => {
-      if (error instanceof DOMException && error.name === 'AbortError') {
-        return;
+    const loadPeaks = async () => {
+      if (!window.electron?.generateAudioWaveformSamples || !waveformSourcePath) return false;
+      const decoded = await window.electron.generateAudioWaveformSamples({
+        audioPath: waveformSourcePath,
+        projectFilePath: waveformProjectPath,
+      });
+      if (wavesurfer.current !== waveformInstance) return true;
+      if (!decoded?.samples.length || !Number.isFinite(decoded.durationSeconds) || decoded.durationSeconds <= 0) {
+        return false;
       }
-      if (wavesurfer.current !== waveformInstance) {
-        return;
-      }
+      // WaveSurfer prefers media.duration over supplied peaks. Only the app's
+      // separate audio element should play the file when using decoded peaks.
+      media.removeAttribute('src');
+      media.load();
+      await waveformInstance.load('', [decoded.samples], decoded.durationSeconds);
+      return true;
+    };
 
-      const fallbackSrc = audioRef.current?.currentSrc || audioRef.current?.src || '';
-      if (fallbackSrc && fallbackSrc !== audioPath) {
-        try {
-          await waveformInstance.load(fallbackSrc);
-          return;
-        } catch (fallbackError) {
-          if (fallbackError instanceof DOMException && fallbackError.name === 'AbortError') {
+    const loadWaveform = async () => {
+      const rawAac = /\.(aac|adts)$/i.test(waveformSourcePath || '');
+      if (rawAac && await loadPeaks().catch(() => false)) return;
+      if (wavesurfer.current !== waveformInstance) return;
+      try {
+        if (audioBlob) await waveformInstance.loadBlob(audioBlob);
+        else await waveformInstance.load(audioPath);
+        return;
+      } catch (error) {
+        if (wavesurfer.current !== waveformInstance || (error instanceof DOMException && error.name === 'AbortError')) return;
+        const fallbackSrc = audioRef.current?.currentSrc || audioRef.current?.src;
+        if (fallbackSrc && fallbackSrc !== audioPath) {
+          try {
+            await waveformInstance.load(fallbackSrc);
             return;
+          } catch {
+            if (wavesurfer.current !== waveformInstance) return;
           }
         }
+        if (!rawAac && await loadPeaks()) return;
+        throw error;
       }
-
-      if (window.electron?.generateAudioWaveformSamples && waveformSourcePath) {
-        try {
-          const samples = await window.electron.generateAudioWaveformSamples({
-            audioPath: waveformSourcePath,
-            projectFilePath: waveformProjectPath,
-          });
-          if (samples?.length && wavesurfer.current === waveformInstance) {
-            const mediaDuration = Math.max(
-              durationRef.current || 0,
-              audioRef.current?.duration || 0,
-              waveformInstance.getDuration() || 0,
-            );
-            const source = fallbackSrc || audioPath;
-            await waveformInstance.load(source, [samples], mediaDuration);
-            return;
-          }
-        } catch (fallbackError) {
-          if (fallbackError instanceof DOMException && fallbackError.name === 'AbortError') {
-            return;
-          }
-          console.error('WaveSurfer FFmpeg fallback failed:', fallbackError);
-        }
-      }
-
-      console.error('WaveSurfer load failed:', error);
-    }).finally(finishLoading);
+    };
+    void loadWaveform().catch((error) => console.error('WaveSurfer load failed:', error)).finally(finishLoading);
 
     wavesurfer.current.on('interaction', (newTime) => {
       onSeekRef.current(newTime);
@@ -669,12 +649,33 @@ export const PlayerControls = memo(function PlayerControls({
     applyWaveformShadowStyles(waveformRef.current, secondaryThemeColor, false);
   }, [waveformBaseColor, waveformProgressColor, waveformHeight, secondaryThemeColor, isDarkMode]);
 
+  // Leave the WaveSurfer wrapper (including subtitle regions) at audio scale.
+  // A zero-height spacer extends its scrollable area through the project tail.
+  useEffect(() => {
+    const wave = wavesurfer.current;
+    const { scrollElement } = getWaveformOverlayElements();
+    if (!wave || !scrollElement || !waveformDuration || !timelineDuration) return;
+    const fitTimeline = () => {
+      const minimum = scrollElement.clientWidth / timelineDuration;
+      if (!minimum) return;
+      setMinZoom(minimum);
+      const current = wave.options.minPxPerSec || 0;
+      const scale = hasUserAdjustedZoomRef.current ? Math.max(current, minimum) : minimum;
+      if (current !== scale) wave.zoom(scale);
+      applyZoomLevel(scale);
+    };
+    fitTimeline();
+    const observer = new ResizeObserver(fitTimeline);
+    observer.observe(scrollElement);
+    return () => observer.disconnect();
+  }, [applyZoomLevel, getWaveformOverlayElements, waveformDuration, timelineDuration]);
+
   useEffect(() => {
     const updateOverlayMetrics = () => {
-      const { scrollElement, wrapperElement } = getWaveformOverlayElements();
+      const { scrollElement } = getWaveformOverlayElements();
       const nextMetrics = {
         scrollLeft: scrollElement?.scrollLeft ?? 0,
-        wrapperWidth: wrapperElement?.clientWidth ?? waveformRef.current?.clientWidth ?? 0,
+        wrapperWidth: scrollElement?.scrollWidth ?? waveformRef.current?.clientWidth ?? 0,
         viewportWidth: scrollElement?.clientWidth ?? waveformRef.current?.clientWidth ?? 0,
       };
       setWaveformOverlayMetrics((previous) => (
@@ -716,7 +717,7 @@ export const PlayerControls = memo(function PlayerControls({
       scrollElement?.removeEventListener('scroll', updateOverlayMetrics);
       resizeObserver?.disconnect();
     };
-  }, [audioPath, getWaveformOverlayElements, isWaveformReady]);
+  }, [audioPath, getWaveformOverlayElements, isWaveformReady, timelineDuration, zoomLevel]);
 
   // Sync zoomLevel to slider DOM when it changes externally (auto-fit, waveform load, etc.)
   useEffect(() => {
@@ -796,9 +797,9 @@ export const PlayerControls = memo(function PlayerControls({
       return;
     }
 
-    const contentWidth = wrapperElement.clientWidth;
+    const contentWidth = scrollElement.scrollWidth;
     const viewportWidth = scrollElement.clientWidth;
-    const durationSeconds = wavesurfer.current?.getDuration() || waveformDuration;
+    const durationSeconds = timelineDuration;
     if (contentWidth <= viewportWidth + 1 || durationSeconds <= 0) {
       return;
     }
@@ -812,7 +813,7 @@ export const PlayerControls = memo(function PlayerControls({
     }
 
     scrollElement.scrollLeft = targetScrollLeft;
-  }, [audioPath, getWaveformOverlayElements, isPlaying, isWaveformReady, liveCurrentTime, waveformDuration]);
+  }, [audioPath, getWaveformOverlayElements, isPlaying, isWaveformReady, liveCurrentTime, timelineDuration]);
 
   // Volume Sync
   useEffect(() => {
@@ -906,7 +907,7 @@ export const PlayerControls = memo(function PlayerControls({
     let latestExportRange: { start: number; end: number } | null = null;
 
     const applyPointerMove = (clientX: number, clientY: number) => {
-      const pointerWaveformDuration = Math.max(duration || 0, defaultExportEnd || 0, exportRangeEnd || 0);
+      const pointerTimelineDuration = timelineDuration;
 
       const asset = backgroundSlideDragRef.current;
       const dragTarget = asset ?? exportRangeDragRef.current;
@@ -914,22 +915,22 @@ export const PlayerControls = memo(function PlayerControls({
       const mode = 'edge' in dragTarget ? dragTarget.edge : dragTarget.mode;
       const { scrollElement } = getWaveformOverlayElements();
       const viewportRect = waveformRef.current?.getBoundingClientRect();
-      if (!viewportRect || pointerWaveformDuration <= 0) {
+      if (!viewportRect || pointerTimelineDuration <= 0) {
         return;
       }
 
       const scrollLeft = scrollElement?.scrollLeft ?? waveformOverlayMetrics.scrollLeft;
       const relativeX = clientX - viewportRect.left + scrollLeft;
-      const pointerTime = relativeX / waveformOverlayMetrics.wrapperWidth * pointerWaveformDuration;
+      const pointerTime = relativeX / waveformOverlayMetrics.wrapperWidth * pointerTimelineDuration;
       const delta = pointerTime - dragTarget.anchorTime;
       const { initialStart, initialEnd } = dragTarget;
       const span = initialEnd - initialStart;
       const start = mode === 'end' ? initialStart : Math.max(0, Math.min(
-        mode === 'move' ? pointerWaveformDuration - span : initialEnd,
+        mode === 'move' ? pointerTimelineDuration - span : initialEnd,
         Number((initialStart + delta).toFixed(2)),
       ));
       const end = mode === 'start' ? initialEnd : mode === 'move' ? start + span
-        : Math.max(initialStart, Math.min(pointerWaveformDuration, Number((initialEnd + delta).toFixed(2))));
+        : Math.max(initialStart, Math.min(pointerTimelineDuration, Number((initialEnd + delta).toFixed(2))));
       const text = mode === 'move' ? formatTime(start) + ' – ' + formatTime(end) : formatTime(mode === 'start' ? start : end);
       setDragTip({ x: clientX, y: clientY, text });
       if (asset) {
@@ -991,7 +992,7 @@ export const PlayerControls = memo(function PlayerControls({
       window.removeEventListener('pointerup', handlePointerUp);
       window.removeEventListener('pointercancel', handlePointerUp);
     };
-  }, [isTimelineDragging, backgroundSlides, defaultExportEnd, dragPreviewRange, duration, exportRangeEnd, exportRangeStart, getWaveformOverlayElements, onBackgroundSlidesChange, onExportRangeChange, waveformOverlayMetrics]);
+  }, [isTimelineDragging, backgroundSlides, timelineDuration, dragPreviewRange, exportRangeEnd, exportRangeStart, getWaveformOverlayElements, onBackgroundSlidesChange, onExportRangeChange, waveformOverlayMetrics]);
 
   // Removed manual Sync effect since WaveSurfer syncs via the media element automatically.
   // UI time display is read directly from the audio element.
@@ -1009,15 +1010,15 @@ export const PlayerControls = memo(function PlayerControls({
   }, []);
 
   const handlePlaceholderWaveformSeek = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
-    if (waveformDuration <= 0) {
+    if (timelineDuration <= 0) {
       return;
     }
 
     const rect = event.currentTarget.getBoundingClientRect();
     const relativeX = event.clientX - rect.left;
     const ratio = Math.max(0, Math.min(1, relativeX / rect.width));
-    onSeek(ratio * waveformDuration);
-  }, [onSeek, waveformDuration]);
+    onSeek(ratio * timelineDuration);
+  }, [onSeek, timelineDuration]);
   useEffect(() => () => {
     if (hoverRafRef.current) window.cancelAnimationFrame(hoverRafRef.current);
   }, []);
@@ -1037,7 +1038,7 @@ export const PlayerControls = memo(function PlayerControls({
   }, []);
 
   const handlePlaceholderWaveformHover = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
-    if (waveformDuration <= 0) {
+    if (timelineDuration <= 0) {
       scheduleWaveformHover(null);
       return;
     }
@@ -1045,22 +1046,22 @@ export const PlayerControls = memo(function PlayerControls({
     const rect = event.currentTarget.getBoundingClientRect();
     const relativeX = Math.max(0, Math.min(rect.width, event.clientX - rect.left));
     const ratio = rect.width > 0 ? relativeX / rect.width : 0;
-    scheduleWaveformHover({ x: relativeX, time: ratio * waveformDuration });
-  }, [scheduleWaveformHover, waveformDuration]);
+    scheduleWaveformHover({ x: relativeX, time: ratio * timelineDuration });
+  }, [scheduleWaveformHover, timelineDuration]);
   const getPointerTime = useCallback((clientX: number) => {
     const viewportRect = waveformRef.current?.getBoundingClientRect();
-    const pointerWaveformDuration = Math.max(duration || 0, defaultExportEnd || 0, exportRangeEnd || 0);
-    if (!viewportRect || pointerWaveformDuration <= 0) {
+    const pointerTimelineDuration = timelineDuration;
+    if (!viewportRect || pointerTimelineDuration <= 0) {
       return 0;
     }
     const { scrollElement } = getWaveformOverlayElements();
     const scrollLeft = scrollElement?.scrollLeft ?? waveformOverlayMetrics.scrollLeft;
     const relativeX = clientX - viewportRect.left + scrollLeft;
     const contentWidth = waveformOverlayMetrics.wrapperWidth || viewportRect.width;
-    return relativeX / contentWidth * pointerWaveformDuration;
-  }, [defaultExportEnd, duration, exportRangeEnd, getWaveformOverlayElements, waveformOverlayMetrics.scrollLeft, waveformOverlayMetrics.wrapperWidth]);
+    return relativeX / contentWidth * pointerTimelineDuration;
+  }, [timelineDuration, getWaveformOverlayElements, waveformOverlayMetrics.scrollLeft, waveformOverlayMetrics.wrapperWidth]);
   const handleRealWaveformHover = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
-    if (waveformVisualDuration <= 0) {
+    if (timelineDuration <= 0) {
       scheduleWaveformHover(null);
       return;
     }
@@ -1071,9 +1072,9 @@ export const PlayerControls = memo(function PlayerControls({
     const scrollRatio = rect.width > 0 ? relativeX / rect.width : 0;
     const scrollLeft = waveformOverlayMetrics.scrollLeft;
     const absoluteX = Math.max(0, Math.min(contentWidth, scrollLeft + scrollRatio * rect.width));
-    const time = contentWidth > 0 ? (absoluteX / contentWidth) * waveformVisualDuration : 0;
+    const time = contentWidth > 0 ? (absoluteX / contentWidth) * timelineDuration : 0;
     scheduleWaveformHover({ x: relativeX, time });
-  }, [scheduleWaveformHover, waveformOverlayMetrics.scrollLeft, waveformOverlayMetrics.wrapperWidth, waveformVisualDuration]);
+  }, [scheduleWaveformHover, waveformOverlayMetrics.scrollLeft, waveformOverlayMetrics.wrapperWidth, timelineDuration]);
   const clearWaveformHover = useCallback(() => {
     if (hoverRafRef.current) {
       window.cancelAnimationFrame(hoverRafRef.current);
@@ -1122,7 +1123,7 @@ export const PlayerControls = memo(function PlayerControls({
               {dragTip.text}
             </div>
           )}
-          {showWaveformContainer && !dragTip && waveformHoverPreview && waveformDuration > 0 && (
+          {showWaveformContainer && !dragTip && waveformHoverPreview && timelineDuration > 0 && (
             <div
               className="fixed z-[9999] px-2 py-1 rounded-md text-[0.625rem] font-mono pointer-events-none whitespace-nowrap -translate-x-1/2"
               ref={(el) => {
@@ -1416,7 +1417,10 @@ export const PlayerControls = memo(function PlayerControls({
                 className="w-full cursor-pointer"
                 ref={waveformRef}
                 title={t('player.waveformTitle')}
-                style={{ visibility: isWaveformReady ? 'visible' : 'hidden' }}
+                style={{
+                  visibility: isWaveformReady ? 'visible' : 'hidden',
+                  '--timeline-width': `${Math.round(timelineDuration * zoomLevel)}px`,
+                } as React.CSSProperties}
                 onMouseMove={handleRealWaveformHover}
                 onMouseLeave={clearWaveformHover}
               />
@@ -1432,10 +1436,10 @@ export const PlayerControls = memo(function PlayerControls({
                   borderColor: rgba(secondaryThemeColor, 0.2),
                   background: `linear-gradient(180deg, ${rgba(themeColor, isDarkMode ? 0.06 : 0.035)} 0%, ${rgba(themeColor, isDarkMode ? 0.03 : 0.015)} 100%)`,
                   position: 'relative',
-                  cursor: waveformDuration > 0 ? 'pointer' : 'default',
+                  cursor: timelineDuration > 0 ? 'pointer' : 'default',
                   overflow: 'hidden',
                 }}
-                title={waveformDuration > 0 ? t('player.waveformTitle') : undefined}
+                title={timelineDuration > 0 ? t('player.waveformTitle') : undefined}
               >
                 <div
                   style={{
@@ -1449,7 +1453,7 @@ export const PlayerControls = memo(function PlayerControls({
                     borderRadius: 9999,
                   }}
                 />
-                {waveformHoverPreview && waveformDuration > 0 && (
+                {waveformHoverPreview && timelineDuration > 0 && (
                   <div
                     style={{
                       position: 'absolute',
@@ -1466,7 +1470,7 @@ export const PlayerControls = memo(function PlayerControls({
                 )}
               </div>
             )}
-            {showWaveformContainer && waveformDuration > 0 && waveformViewportWidth > 0 && (
+            {showWaveformContainer && timelineDuration > 0 && waveformViewportWidth > 0 && (
               <div
                 className="pointer-events-none absolute top-0 bottom-0 z-20"
                 style={{

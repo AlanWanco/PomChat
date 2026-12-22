@@ -10,8 +10,8 @@ import os from 'node:os';
 import crypto from 'node:crypto';
 import { stripVTControlCharacters } from 'node:util';
 import { registerBiliup } from './biliup';
+import { createAudioPreview } from './audioPreview';
 import { createNativeProgress } from './nativeProgress';
-import { decodeAudioWaveform } from './audioWaveform';
 import { encodeAudioVizGridForIpc, getAudioVizGrid, writeAudioVizGridFile } from './audioViz';
 
 const GITHUB_REPO_URL = 'https://github.com/AlanWanco/PomChat';
@@ -79,12 +79,14 @@ function getAvatarGifTranscodeDir() {
   fs.mkdirSync(dir, { recursive: true });
   return dir;
 }
+const audioPreviewDir = path.join(os.homedir(), '.config', 'pomchat', 'cache', 'audio-preview-transcodes');
 function getRemotionPersistentCacheDirs() {
   const cacheRoot = path.join(os.homedir(), '.config', 'pomchat', 'cache');
   return [
     path.join(cacheRoot, 'remotion-bundles'),
     path.join(cacheRoot, 'remotion-compositor-bin'),
     path.join(cacheRoot, 'background-video-transcodes'),
+    audioPreviewDir,
   ];
 }
 
@@ -1849,27 +1851,59 @@ ipcMain.handle('read-binary-file', async (_event, payload: string | { filePath: 
   return new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength);
 });
 
-ipcMain.handle('generate-audio-waveform-samples', async (_event, payload: { audioPath: string; projectFilePath?: string | null }) => {
-  if (!payload || typeof payload.audioPath !== 'string' || !payload.audioPath.trim()) {
+const { readAudioFile, getDecodedAudioWaveform } = createAudioPreview(
+  audioPreviewDir, () => resolveRemotionBinary('ffmpeg'),
+);
+
+function resolveAudioRequestPath(payload: string | { filePath?: string; audioPath?: string; projectFilePath?: string | null }) {
+  const rawPath = typeof payload === 'string' ? payload : (payload?.filePath || payload?.audioPath);
+  const projectFilePath = typeof payload === 'string' ? null : (payload?.projectFilePath || null);
+  if (!rawPath || typeof rawPath !== 'string' || !rawPath.trim()) {
     return null;
   }
-
-  let audioPath: string | null;
+  const candidatePath = projectFilePath
+    ? resolveProjectResourcePath(projectFilePath, rawPath)
+    : resolveAppFilePath(rawPath);
   try {
-    const projectFilePath = typeof payload.projectFilePath === 'string' ? payload.projectFilePath : null;
-    const candidatePath = projectFilePath
-      ? resolveProjectResourcePath(projectFilePath, payload.audioPath)
-      : payload.audioPath;
-    audioPath = resolveLocalMediaPath(candidatePath);
+    const audioPath = resolveLocalMediaPath(candidatePath);
     if (!audioPath || !fs.statSync(audioPath).isFile()) {
       return null;
     }
+    return audioPath;
   } catch {
     return null;
   }
+}
 
+ipcMain.handle('read-audio-file', async (_event, payload: string | { filePath: string; projectFilePath?: string | null }) => {
+  const audioPath = resolveAudioRequestPath(payload);
+  if (!audioPath) {
+    return null;
+  }
+  return readAudioFile(audioPath);
+});
+
+ipcMain.handle('probe-audio-duration', async (_event, payload: { audioPath: string; projectFilePath?: string | null }) => {
+  const audioPath = resolveAudioRequestPath(payload);
+  if (!audioPath) {
+    return null;
+  }
   try {
-    return await decodeAudioWaveform(resolveRemotionBinary('ffmpeg'), audioPath);
+    const decoded = await getDecodedAudioWaveform(audioPath);
+    return Number.isFinite(decoded.durationSeconds) && decoded.durationSeconds > 0 ? decoded.durationSeconds : null;
+  } catch (error) {
+    console.error('Failed to probe audio duration:', error);
+    return null;
+  }
+});
+
+ipcMain.handle('generate-audio-waveform-samples', async (_event, payload: { audioPath: string; projectFilePath?: string | null }) => {
+  const audioPath = resolveAudioRequestPath(payload);
+  if (!audioPath) {
+    return null;
+  }
+  try {
+    return await getDecodedAudioWaveform(audioPath);
   } catch (error) {
     console.error('Failed to generate waveform samples:', error);
     return null;

@@ -69,7 +69,7 @@ const guessAudioMimeType = (filePath: string) => {
   const lower = (filePath || '').toLowerCase();
   if (lower.endsWith('.mp3')) return 'audio/mpeg';
   if (lower.endsWith('.wav')) return 'audio/wav';
-  if (lower.endsWith('.aac')) return 'audio/aac';
+  if (lower.endsWith('.aac') || lower.endsWith('.adts')) return 'audio/aac';
   if (lower.endsWith('.m4a')) return 'audio/mp4';
   if (lower.endsWith('.flac')) return 'audio/flac';
   if (lower.endsWith('.ogg')) return 'audio/ogg';
@@ -77,8 +77,10 @@ const guessAudioMimeType = (filePath: string) => {
   return 'application/octet-stream';
 };
 
-const AUDIO_IMPORT_EXTENSIONS = ['mp3', 'wav', 'aac', 'm4a', 'flac', 'ogg', 'opus', 'mp4', 'webm', 'mov', 'mkv'] as const;
-const AUDIO_IMPORT_ACCEPT = 'audio/*,video/*,.mp3,.wav,.aac,.m4a,.flac,.ogg,.opus,.mp4,.webm,.mov,.mkv';
+const AUDIO_EXTENSIONS = ['mp3', 'wav', 'aac', 'adts', 'm4a', 'flac', 'ogg', 'opus'];
+const AUDIO_IMPORT_EXTENSIONS = [...AUDIO_EXTENSIONS, 'mp4', 'webm', 'mov', 'mkv'];
+const AUDIO_IMPORT_ACCEPT = ['audio/*', 'video/*', ...AUDIO_IMPORT_EXTENSIONS.map(ext => `.${ext}`)].join(',');
+const hasAudioExtension = (name: string) => AUDIO_EXTENSIONS.some(ext => name.toLowerCase().endsWith(`.${ext}`));
 
 type ImportedPresetCollections = {
   imported: Record<string, any>;
@@ -1602,6 +1604,7 @@ function App() {
   const [loadingWaveform, setLoadingWaveform] = useState(false);
   const [desktopAudioLoadRevision, setDesktopAudioLoadRevision] = useState(0);
   const desktopAudioLoadRevisionRef = useRef(0);
+  const probedAudioDurationRef = useRef<number | null>(null);
   const [desktopAudioObjectUrl, setDesktopAudioObjectUrl] = useLiveState('');
   const [webAssContent, setWebAssContent, webAssContentRef] = useLiveState<string | null>(null);
   const webPresetInputRef = useRef<HTMLInputElement>(null);
@@ -3922,22 +3925,30 @@ function App() {
       if (!window.electron && (!Number.isFinite(audioRef.current.duration) || audioRef.current.duration <= 0)) {
         showToast(t('app.audioReloadRequired'));
       }
-      setDuration(audioRef.current.duration);
+      const probedDuration = probedAudioDurationRef.current;
+      const effectiveDuration = probedDuration && probedDuration > 0 ? probedDuration : audioRef.current.duration;
+      setDuration(effectiveDuration);
       const playbackKey = projectPath || config.assPath || config.audioPath;
       if (playbackKey) {
         const saved = config.ui?.playbackPositions || {};
         const time = saved[playbackKey];
-        if (typeof time === 'number' && time >= 0 && time <= audioRef.current.duration) {
+        if (typeof time === 'number' && time >= 0 && time <= effectiveDuration) {
           audioRef.current.currentTime = time;
-          setCurrentTime(time);
+          setCurrentTime(audioRef.current.currentTime);
         }
       }
     }
   };
 
   const handleSeek = useCallback((time: number) => {
-    if (audioRef.current) audioRef.current.currentTime = time;
-    setCurrentTime(time);
+    const audio = audioRef.current;
+    if (audio) {
+      audio.currentTime = time;
+      const appliedTime = Number.isFinite(audio.currentTime) ? audio.currentTime : time;
+      setCurrentTime(appliedTime);
+    } else {
+      setCurrentTime(time);
+    }
     setSeekTick((prev) => prev + 1);
   }, []);
 
@@ -4238,15 +4249,12 @@ function App() {
     if (!audioRef.current || duration <= 0) return;
     if (exportRangeTouchedRef.current || config.exportRangeCustomized) return;
     
-    // Only auto-expand if range hasn't been touched.
-    // Do not reset user-visible start when reloading audio.
+    // A late probe can correct an overestimate as well as an underestimate.
     const defaults = getDefaultExportRange();
+    const confirmed = probedAudioDurationRef.current === duration;
     setExportRange((prev) => {
-      if (prev.start === 0 && prev.end === 0) {
-        return isSameRange(prev, defaults) ? prev : defaults;
-      }
-      const nextEnd = Number(Math.max(prev.end, defaults.end).toFixed(2));
-      return nextEnd === prev.end ? prev : { ...prev, end: nextEnd };
+      const end = confirmed ? defaults.end : Math.max(prev.end, defaults.end);
+      return prev.end === end ? prev : { ...prev, end };
     });
   }, [duration, subtitles.length, config.exportRangeCustomized, getDefaultExportRange]);
 
@@ -5533,7 +5541,7 @@ function App() {
 
   const getProjectResourceFileType = useCallback((resourceId: string, resourceValue: string): ProjectResourceFileType => {
     const lowerValue = (resourceValue || '').toLowerCase();
-    if (resourceId === 'audioPath' || /\.(mp3|wav|aac|m4a|flac|ogg|opus)(\?|$)/i.test(lowerValue)) {
+    if (resourceId === 'audioPath' || hasAudioExtension(lowerValue.split('?')[0])) {
       return 'audio';
     }
     if (resourceId === 'assPath' || /\.(ass|srt|lrc)(\?|$)/i.test(lowerValue)) {
@@ -5723,6 +5731,7 @@ function App() {
 
     const rawLocalAudioPath = (config.audioPath || '').trim();
     const trimmed = rawLocalAudioPath;
+    probedAudioDurationRef.current = null;
     if (!trimmed || /^(https?:)?\/\//i.test(trimmed) || trimmed.startsWith('data:') || trimmed.startsWith('blob:')) {
       setDesktopAudioBlob(null);
       setDesktopAudioObjectUrl((prev) => {
@@ -5750,14 +5759,18 @@ function App() {
         })()
       : trimmed;
 
+    setDesktopAudioBlob(null);
+    setDesktopAudioObjectUrl('');
+    setDuration(0);
     setReadingAudio(true);
-    void window.electron.readBinaryFile({
+    void window.electron.readAudioFile({
       filePath: localFsPath,
       projectFilePath: projectPath || null,
-    }).then((bytes) => {
+    }).then((file) => {
       if (isStaleAudioLoad()) {
         return;
       }
+      const bytes = file?.bytes;
       if (!bytes || bytes.length === 0) {
         setDesktopAudioBlob(null);
         setDesktopAudioObjectUrl((prev) => {
@@ -5768,7 +5781,7 @@ function App() {
         });
         return;
       }
-      const blob = new Blob([new Uint8Array(bytes)], { type: guessAudioMimeType(localFsPath) });
+      const blob = new Blob([new Uint8Array(bytes)], { type: file?.mimeType || guessAudioMimeType(localFsPath) });
       setDesktopAudioBlob(blob);
       nextUrl = URL.createObjectURL(blob);
       setDesktopAudioObjectUrl((prev) => {
@@ -5792,6 +5805,23 @@ function App() {
     }).finally(() => {
       if (!isStaleAudioLoad()) setReadingAudio(false);
     });
+
+    // Container formats already have metadata. Avoid decoding every local
+    // audio file just to measure raw ADTS streams.
+    if (/\.(aac|adts)$/i.test(localFsPath)) {
+      void window.electron.probeAudioDuration({
+        audioPath: localFsPath,
+        projectFilePath: projectPath || null,
+      }).then((seconds) => {
+        if (isStaleAudioLoad() || typeof seconds !== 'number' || !Number.isFinite(seconds) || seconds <= 0) {
+          return;
+        }
+        probedAudioDurationRef.current = seconds;
+        setDuration(seconds);
+      }).catch((error) => {
+        console.error('Failed to probe audio duration:', error);
+      });
+    }
 
     return () => {
       cancelled = true;
@@ -6906,7 +6936,7 @@ function App() {
     const isLrc = normalizedPath.endsWith('.lrc');
     const isVideo = /\.(mp4|webm|mov|mkv)$/i.test(normalizedPath);
     const isImage = /\.(png|jpg|jpeg|webp|gif)$/i.test(normalizedPath);
-    const isAudio = /(\.mp3|\.wav|\.aac|\.m4a|\.flac|\.ogg|\.opus)$/i.test(normalizedPath);
+    const isAudio = hasAudioExtension(normalizedPath);
 
     if (isJson) {
       await runWithUnsavedProjectGuard(async () => {
@@ -7587,7 +7617,7 @@ function App() {
     const isLrc = normalizedName.endsWith('.lrc');
     const isVideo = /\.(mp4|webm|mov|mkv)$/i.test(normalizedName);
     const isImage = /\.(png|jpg|jpeg|webp|gif)$/i.test(normalizedName);
-    const isAudio = /\.(mp3|wav|aac|m4a|flac|ogg|opus|mp4|webm|mov|mkv)$/i.test(normalizedName);
+    const isAudio = isVideo || hasAudioExtension(normalizedName);
 
     if (isJson) {
       let jsonImportLifecycle: ProjectLifecycleToken | null = null;
