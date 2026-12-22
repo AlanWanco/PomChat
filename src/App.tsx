@@ -68,7 +68,7 @@ const guessAudioMimeType = (filePath: string) => {
   const lower = (filePath || '').toLowerCase();
   if (lower.endsWith('.mp3')) return 'audio/mpeg';
   if (lower.endsWith('.wav')) return 'audio/wav';
-  if (lower.endsWith('.aac')) return 'audio/aac';
+  if (lower.endsWith('.aac') || lower.endsWith('.adts')) return 'audio/aac';
   if (lower.endsWith('.m4a')) return 'audio/mp4';
   if (lower.endsWith('.flac')) return 'audio/flac';
   if (lower.endsWith('.ogg')) return 'audio/ogg';
@@ -76,8 +76,10 @@ const guessAudioMimeType = (filePath: string) => {
   return 'application/octet-stream';
 };
 
-const AUDIO_IMPORT_EXTENSIONS = ['mp3', 'wav', 'aac', 'm4a', 'flac', 'ogg', 'opus', 'mp4', 'webm', 'mov', 'mkv'] as const;
-const AUDIO_IMPORT_ACCEPT = 'audio/*,video/*,.mp3,.wav,.aac,.m4a,.flac,.ogg,.opus,.mp4,.webm,.mov,.mkv';
+const AUDIO_EXTENSIONS = ['mp3', 'wav', 'aac', 'adts', 'm4a', 'flac', 'ogg', 'opus'];
+const AUDIO_IMPORT_EXTENSIONS = [...AUDIO_EXTENSIONS, 'mp4', 'webm', 'mov', 'mkv'];
+const AUDIO_IMPORT_ACCEPT = ['audio/*', 'video/*', ...AUDIO_IMPORT_EXTENSIONS.map(ext => `.${ext}`)].join(',');
+const hasAudioExtension = (name: string) => AUDIO_EXTENSIONS.some(ext => name.toLowerCase().endsWith(`.${ext}`));
 
 type ImportedPresetCollections = {
   imported: Record<string, any>;
@@ -5538,7 +5540,7 @@ function App() {
 
   const getProjectResourceFileType = useCallback((resourceId: string, resourceValue: string): ProjectResourceFileType => {
     const lowerValue = (resourceValue || '').toLowerCase();
-    if (resourceId === 'audioPath' || /\.(mp3|wav|aac|m4a|flac|ogg|opus)(\?|$)/i.test(lowerValue)) {
+    if (resourceId === 'audioPath' || hasAudioExtension(lowerValue.split('?')[0])) {
       return 'audio';
     }
     if (resourceId === 'assPath' || /\.(ass|srt|lrc)(\?|$)/i.test(lowerValue)) {
@@ -6926,7 +6928,7 @@ function App() {
     const isLrc = normalizedPath.endsWith('.lrc');
     const isVideo = /\.(mp4|webm|mov|mkv)$/i.test(normalizedPath);
     const isImage = /\.(png|jpg|jpeg|webp|gif)$/i.test(normalizedPath);
-    const isAudio = /(\.mp3|\.wav|\.aac|\.m4a|\.flac|\.ogg|\.opus)$/i.test(normalizedPath);
+    const isAudio = hasAudioExtension(normalizedPath);
 
     if (isJson) {
       await runWithUnsavedProjectGuard(async () => {
@@ -7607,7 +7609,7 @@ function App() {
     const isLrc = normalizedName.endsWith('.lrc');
     const isVideo = /\.(mp4|webm|mov|mkv)$/i.test(normalizedName);
     const isImage = /\.(png|jpg|jpeg|webp|gif)$/i.test(normalizedName);
-    const isAudio = /\.(mp3|wav|aac|m4a|flac|ogg|opus|mp4|webm|mov|mkv)$/i.test(normalizedName);
+    const isAudio = isVideo || hasAudioExtension(normalizedName);
 
     if (isJson) {
       let jsonImportLifecycle: ProjectLifecycleToken | null = null;

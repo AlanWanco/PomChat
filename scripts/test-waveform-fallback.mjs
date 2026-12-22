@@ -106,6 +106,18 @@ try {
     assert.equal(raw.visible, true);
     assert.equal(raw.waveDuration, 3000.11);
   }
+  for (const tail of ['subtitle', 'export']) {
+    const result = await page.evaluate((type) => window.PomChatWaveformFallbackTest.run(undefined, type), tail);
+    assert.equal(result.fallbackCalls, 0);
+    assert.equal(result.waveDuration, 60);
+    assert.equal(result.trackWidth, result.viewport);
+    assert(Math.abs(result.waveWidth - result.viewport * 60 / 75) <= 1, JSON.stringify(result));
+    assert.equal(result.movedSlide, 69);
+    assert.equal(result.movedEnd, 72);
+    assert(Math.abs(result.zoomedScroll - result.viewport * 0.2) <= 1, JSON.stringify(result));
+    assert(Math.abs(result.zoomedWaveWidth - result.viewport * 0.96) <= 1, JSON.stringify(result));
+    console.log(`PASS 60s WAV with 75s ${tail} timeline: waveform scale, slide and range drag`);
+  }
   // Some headless-shell builds lack AAC support. Run the playback check
   // with a codec-capable browser and the packaged FFmpeg.
   if (process.env.POMCHAT_FFMPEG_PATH && process.env.POMCHAT_CHROME_PATH) {
