@@ -25,7 +25,7 @@ export function BiliupProvider({ children }: { children: ReactNode }) {
   const [focusUpload, setFocusUpload] = useState(false);
   const [error, setError] = useState('');
   const notifiedUploadResult = useRef('');
-  const [uploadFailureNotice, setUploadFailureNotice] = useState<{ message: string } | null>(null);
+  const [uploadNotice, setUploadNotice] = useState<{ type: 'error' | 'info'; message: string } | null>(null);
   const [appearance, setAppearance] = useState<Appearance>({ language: 'zh-CN', isDarkMode: false, themeColor: '#9ca4b8', secondaryThemeColor: '#ed7e96' });
   const stateRef = useRef(state);
   const updateState = useCallback((next: BiliupState) => {
@@ -82,29 +82,30 @@ export function BiliupProvider({ children }: { children: ReactNode }) {
     if (state.kind !== 'upload') return;
     if (state.busy) {
       notifiedUploadResult.current = '';
-      setUploadFailureNotice(null);
+      setUploadNotice(previous => previous?.type === 'error' ? null : previous);
       return;
     }
+    setUploadNotice(previous => previous?.type === 'info' ? null : previous);
     const failed = state.phase === 'failed';
     if (!failed && (state.phase !== 'success' || !state.bvid)) return;
     const result = failed ? `failed:${state.error || 'upload'}:${state.errorDetail || ''}` : `success:${state.bvid}`;
     if (notifiedUploadResult.current === result) return;
     notifiedUploadResult.current = result;
     const body = translate(appearance.language, failed ? 'biliup.uploadFailed' : 'biliup.uploadSuccess');
-    if (failed) setUploadFailureNotice({ message: `${body} · ${translate(appearance.language, `biliup.error.${state.error || 'upload'}`)}` });
+    if (failed) setUploadNotice({ type: 'error', message: `${body} · ${translate(appearance.language, `biliup.error.${state.error || 'upload'}`)}` });
     void window.electron?.showNotification?.({ title: 'PomChat', body }).catch(() => {});
   }, [appearance.language, state.busy, state.bvid, state.error, state.errorDetail, state.kind, state.phase]);
 
   useEffect(() => {
-    if (!uploadFailureNotice) return;
-    const timer = window.setTimeout(() => setUploadFailureNotice(null), 8000);
+    if (!uploadNotice) return;
+    const timer = window.setTimeout(() => setUploadNotice(null), 8000);
     return () => window.clearTimeout(timer);
-  }, [uploadFailureNotice]);
+  }, [uploadNotice]);
 
   const getState = useCallback(() => stateRef.current, []);
   const open = useCallback(() => {
     const current = stateRef.current;
-    setFocusUpload(current.kind === 'upload' && (current.busy || current.phase === 'failed'));
+    setFocusUpload((current.kind === 'upload' && (current.busy || current.phase === 'failed')) || current.submissionChecks.length > 0);
     setIsOpen(true);
   }, []);
   const prepare = useCallback(async (format: string, projectName = ''): Promise<BiliupUploadPlan | null> => {
@@ -165,22 +166,27 @@ export function BiliupProvider({ children }: { children: ReactNode }) {
     logs: state.logs,
     progress: state.progress,
     progressText: state.progressText,
-  }), [state.logs, state.progress, state.progressText]);
+    submissionChecks: state.submissionChecks,
+  }), [state.logs, state.progress, state.progressText, state.submissionChecks]);
   const value = useMemo<BiliupContextValue>(() => ({
     ...actionsValue,
     state,
   }), [actionsValue, state]);
   const closeModal = useCallback(() => {
+    const current = stateRef.current;
+    if (current.kind === 'upload' && current.busy) {
+      setUploadNotice({ type: 'info', message: translate(appearance.language, 'biliup.backgroundUpload') });
+    }
     setIsOpen(false);
     setFocusUpload(false);
-  }, []);
+  }, [appearance.language]);
   return <BiliupActionsContext.Provider value={actionsValue}>
     <BiliupFlowStateContext.Provider value={flowState}>
       <BiliupProgressContext.Provider value={progressState}>
         <BiliupContext.Provider value={value}>
           {children}
           {isOpen && <BiliupModal {...appearance} focusUpload={focusUpload} onClose={closeModal} />}
-          {uploadFailureNotice && !isOpen && <Toast message={uploadFailureNotice.message} type="error" isDarkMode={appearance.isDarkMode} themeColor={appearance.themeColor} />}
+          {uploadNotice && !isOpen && <Toast message={uploadNotice.message} type={uploadNotice.type} isDarkMode={appearance.isDarkMode} themeColor={appearance.themeColor} />}
         </BiliupContext.Provider>
       </BiliupProgressContext.Provider>
     </BiliupFlowStateContext.Provider>

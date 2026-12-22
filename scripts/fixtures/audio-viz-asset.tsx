@@ -608,7 +608,7 @@ export async function runAudioVizInsertionResponsivenessTest() {
     if ((this as unknown as { __audioVizAnalysis?: boolean }).__audioVizAnalysis) decodeCalls += 1;
     return nativeDecode.apply(this, args);
   };
-  const analyzing = () => document.body.textContent?.includes(t('project.audioVizAnalyzing')) ?? false;
+  const analyzing = () => [...document.querySelectorAll('[role="status"]')].some((el) => el.textContent === t('project.audioVizAnalyzing'));
   const removeLayers = () => {
     for (const tab of document.querySelectorAll('[data-slide-tab-id]')) click(tab.querySelector<HTMLButtonElement>('button:last-child'));
   };
@@ -639,6 +639,7 @@ export async function runAudioVizInsertionResponsivenessTest() {
     if (coldPaintedFrames < 3) throw new Error('Analysis must let the editor paint repeatedly');
     if (coldMaxFrameGapMs > 200) throw new Error(`Analysis stalled painting for ${coldMaxFrameGapMs.toFixed(0)}ms`);
     if (readPanel().mode !== 'energy') throw new Error('The mode change made during analysis must be retained');
+    if (!document.querySelector('[role="status"]')?.textContent?.includes('30FPS')) throw new Error('The preview must restore its frame rate once analysis finishes');
     const analysisDecodes = decodeCalls;
     if (analysisDecodes < 1) throw new Error('The first insert must analyze the audio');
 

@@ -1,3 +1,10 @@
+export function formatClockTime(seconds: number, fractions = true) {
+  const ticks = fractions ? Math.round(seconds * 1000) : Math.floor(seconds) * 1000;
+  const clock = [Math.floor(ticks / 3600000), Math.floor(ticks / 60000) % 60, Math.floor(ticks / 1000) % 60]
+    .map(part => String(part).padStart(2, '0')).join(':');
+  return fractions ? `${clock}.${String(ticks % 1000).padStart(3, '0').replace(/0$/, '')}` : clock;
+}
+
 /** Parse the entire input; colon components use clock notation. */
 export function parseTimeInput(raw: string): number | null {
   const value = raw.trim();

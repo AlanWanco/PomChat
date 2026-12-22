@@ -11,6 +11,7 @@ import crypto from 'node:crypto';
 import { stripVTControlCharacters } from 'node:util';
 import { registerBiliup } from './biliup';
 import { createAudioPreview } from './audioPreview';
+import { createNativeProgress } from './nativeProgress';
 import { encodeAudioVizGridForIpc, getAudioVizGrid, writeAudioVizGridFile } from './audioViz';
 
 const GITHUB_REPO_URL = 'https://github.com/AlanWanco/PomChat';
@@ -851,36 +852,10 @@ let allowWindowClose = false;
 let pendingWindowCloseRequest = false;
 let appCloseListenerReady = false;
 
-function updateNativeExportProgress(progress: unknown) {
-  if (!win || win.isDestroyed()) {
-    return;
-  }
+const nativeProgress = createNativeProgress(() => win);
 
-  const numericProgress = typeof progress === 'number' && Number.isFinite(progress) ? progress : 0;
-  const normalizedProgress = Math.max(0, Math.min(1, numericProgress));
-  try {
-    // Electron maps this to the Windows taskbar and macOS Dock. Linux support
-    // is desktop-environment dependent, so keep it best-effort as well.
-    win.setProgressBar(normalizedProgress);
-  } catch {
-    // Unsupported desktop integrations must not affect exporting.
-  }
-}
-
-function clearNativeExportProgress() {
-  if (!win || win.isDestroyed()) {
-    return;
-  }
-
-  try {
-    win.setProgressBar(-1);
-  } catch {
-    // Unsupported desktop integrations must not affect exporting.
-  }
-}
-
-function sendExportProgress(payload: any) {
-  updateNativeExportProgress(payload?.progress);
+function sendExportProgress<T extends { progress?: number }>(payload: T) {
+  nativeProgress.setExport(payload?.progress ?? 0);
   win?.webContents.send('export-progress', payload);
 }
 
@@ -1338,7 +1313,7 @@ ipcMain.handle('app-close-listener-ready', (event, ready: boolean) => {
   appCloseListenerReady = ready === true;
 });
 ipcMain.handle('ping', () => 'pong');
-registerBiliup(() => win?.webContents);
+registerBiliup(() => win?.webContents, nativeProgress.setUpload);
 
 ipcMain.handle('confirm-app-close', () => {
   if (!win || win.isDestroyed()) {
@@ -1401,7 +1376,7 @@ ipcMain.handle('export-video', async (_event, config) => {
     };
   }
 
-  updateNativeExportProgress(0);
+  nativeProgress.setExport(0);
   let temporaryOutputPath: string | null = null;
   let audioVizGridPath: string | null = null;
 
@@ -1733,7 +1708,7 @@ ipcMain.handle('export-video', async (_event, config) => {
       error: error?.message || 'Export failed',
     };
   } finally {
-    clearNativeExportProgress();
+    nativeProgress.setExport(null);
     if (audioVizGridPath) {
       try {
         fs.rmSync(audioVizGridPath, { force: true });

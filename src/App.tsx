@@ -28,7 +28,8 @@ import { useAssSubtitle, parseSubtitleSource } from './hooks/useAssSubtitle';
 import { translate, type Language } from './i18n';
 import { createThemeTokens, getScrollbarColors, getSecondaryThemeColor, getSecondaryTextColor, rgba } from './theme';
 import { buildFontFaceCss, createFontPresetFamilyName, findMatchingFontPresetId, formatFontFamilyValue, replaceFontPresetFamilyReferences, withCjkFontFallback, type FontPresetMap } from './fontPresets';
-import { Camera, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Redo2, Settings, Undo2, X } from 'lucide-react';
+import { PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Redo2, Settings, Undo2, X } from 'lucide-react';
+import { PreviewControls } from './components/PreviewControls';
 import { Tooltip } from './components/ui/Tooltip';
 import type { BackgroundSlideItem } from './remotion/types';
 import { AudioVizAsset } from './remotion/AudioVizAsset';
@@ -5936,11 +5937,13 @@ function App() {
     )
   ), [fontPresets, cachedRemoteAssets, projectPath]);
   const backgroundSlides = Array.isArray(config.background?.slides) ? config.background.slides : [];
-  const audioVizSlideCount = backgroundSlides.filter((slide: BackgroundSlideItem) => slide.type === 'audio-viz').length;
+  const hasAudioViz = backgroundSlides.some((slide: BackgroundSlideItem) => slide.type === 'audio-viz');
+  // Keep the same source key when selected templates become project slides.
+  const importingAudioViz = importProjectSettingsDialog?.templates.some(({ selected, slide }) => selected && slide.type === 'audio-viz');
   const [audioVizGrid, setAudioVizGrid] = useState<AudioVizGrid | null>(null);
   const [audioVizStatus, setAudioVizStatus] = useState<'idle' | 'analyzing' | 'ready' | 'unavailable'>('idle');
   const audioVizCacheRef = useRef<{ source: string; grid: AudioVizGrid } | null>(null);
-  const audioVizSourceKey = audioVizSlideCount > 0
+  const audioVizSourceKey = hasAudioViz || importingAudioViz
     ? (desktopLocalAudioSource ? `desktop:${projectPath || ''}:${config.audioPath}` : resolvedAudioPath ? `browser:${resolvedAudioPath}` : '')
     : '';
 
@@ -6016,6 +6019,11 @@ function App() {
       controller.abort();
     };
   }, [audioVizSourceKey, config.audioPath, desktopLocalAudioSource, projectPath, resolvedAudioPath]);
+
+  const audioVizNotice = hasAudioViz && audioVizSourceKey && (
+    audioVizStatus === 'analyzing' ? t('project.audioVizAnalyzing')
+      : audioVizStatus === 'unavailable' ? t('app.audioVizFailed') : null
+  );
 
   const activeInsertImageSlide = backgroundSlides.find((slide: BackgroundSlideItem) => slide.id === activeInsertImageId) || null;
   const enterInsertImageEditMode = useCallback((id: string) => {
@@ -8821,6 +8829,7 @@ function App() {
                 secondaryThemeColor={secondaryThemeColor}
                 speakers={config.speakers}
                 onSeek={handleSeek} 
+                resolveAssetSrc={resolvePath}
                 onUpdateSubtitle={handleUpdateSubtitleStable}
                 onDuplicateSubtitle={handleDuplicateSubtitleStable}
                 onDeleteSubtitle={handleDeleteSubtitleStable}
@@ -8957,8 +8966,8 @@ function App() {
               </Tooltip>
             </div>
             <div className="flex min-w-0 items-center gap-4">
-              <div className="truncate text-xs px-2 py-1 rounded border" style={{ color: uiTheme.textMuted, backgroundColor: uiTheme.panelBgSubtle, borderColor: `${secondaryThemeColor}44`, boxShadow: isMobileWebLayout ? undefined : `0 2px 10px ${secondaryThemeColor}14` }}>
-                {canvasWidth}x{canvasHeight} ({aspectLabel}) @ {config.fps}FPS
+              <div role="status" className="truncate text-xs px-2 py-1 rounded border" title={audioVizStatus === 'unavailable' && audioVizNotice ? t('project.audioVizAnalysisUnavailable') : undefined} style={{ color: audioVizNotice ? uiTheme.text : uiTheme.textMuted, backgroundColor: uiTheme.panelBgSubtle, borderColor: `${secondaryThemeColor}44`, boxShadow: isMobileWebLayout ? undefined : `0 2px 10px ${secondaryThemeColor}14` }}>
+                {audioVizNotice || `${canvasWidth}x${canvasHeight} (${aspectLabel}) @ ${config.fps}FPS`}
               </div>
               {!isMobileWebLayout && (
                 <Tooltip {...toolbarTooltip} content={t('stylePanel.hint')} width="max-content">
@@ -9005,6 +9014,7 @@ function App() {
                   secondaryThemeColor={secondaryThemeColor}
                   speakers={config.speakers}
                   onSeek={handleSeek}
+                  resolveAssetSrc={resolvePath}
                   onUpdateSubtitle={handleUpdateSubtitleStable}
                   onDuplicateSubtitle={handleDuplicateSubtitleStable}
                   onDeleteSubtitle={handleDeleteSubtitleStable}
@@ -9090,17 +9100,11 @@ function App() {
             </div>
           )}
 
-          <div ref={previewAreaRef} className={`flex-1 min-w-0 min-h-0 relative z-35 ${isMobileWebLayout ? 'p-1' : 'p-8'} overflow-hidden`}>
+          <div ref={previewAreaRef} tabIndex={-1} className={`preview-area flex-1 min-w-0 min-h-0 relative z-35 ${isMobileWebLayout ? 'p-1' : 'p-8'} overflow-hidden`}>
+            <PreviewControls area={previewAreaRef} language={language} color={secondaryThemeColor}
+              duration={hasAudioSource && Number.isFinite(duration) ? duration : previewTimelineDuration} currentTime={currentTime} playing={isPlaying}
+              onPlayPause={handlePlayPausePlayer} onSeek={handleSeek} onCopy={handleCopyPreviewToClipboard} onError={showToast} />
             <div className="preview-fit relative flex h-full w-full items-center justify-center">
-              <button
-                type="button"
-                onClick={handleCopyPreviewToClipboard}
-                className="absolute bottom-1 left-1 z-30 rounded-full p-2.5 shadow-lg transition-opacity hover:opacity-80"
-                style={{ backgroundColor: rgba('#000000', isDarkMode ? 0.45 : 0.3) }}
-                title={t('app.previewCopied')}
-              >
-                <Camera size={18} style={{ color: secondaryTextColor }} />
-              </button>
               <div 
                 ref={previewFrameRef}
                 data-preview-canvas="true"
@@ -9549,7 +9553,7 @@ function App() {
               </div>
               </div>
             </div>
-            <div className="absolute inset-0 z-40 pointer-events-none">
+            <div className="preview-edit-overlay absolute inset-0 z-40 pointer-events-none">
               {[...backgroundSlidesBelowChat, ...backgroundSlidesAboveChat].map((slide: BackgroundSlideItem) => {
                 const box = slideEditBoxes[slide.id];
                 if (!box) return null;
@@ -9876,6 +9880,7 @@ function App() {
                     secondaryThemeColor={secondaryThemeColor}
                     speakers={config.speakers}
                     onSeek={handleSeek}
+                    resolveAssetSrc={resolvePath}
                     onUpdateSubtitle={handleUpdateSubtitleStable}
                     onDuplicateSubtitle={handleDuplicateSubtitleStable}
                     onDeleteSubtitle={handleDeleteSubtitleStable}

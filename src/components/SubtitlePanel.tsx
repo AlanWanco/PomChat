@@ -13,6 +13,8 @@ import { withCjkFontFallback } from '../fontPresets';
 import type { SharedChatSpeaker } from './chat/SharedChatBubbles';
 import { SlidingTooltipBar, Tooltip } from './ui/Tooltip';
 import { SpeakerPicker } from './SpeakerPicker';
+import { SubtitleEditor } from './SubtitleEditor';
+import { SubtitleFormatBar } from './SubtitleFormatBar';
 import { captureTextInsertion, insertTextUndoably } from '../utils/undoableTextInput';
 
 interface SubtitlePanelProps {
@@ -26,6 +28,7 @@ interface SubtitlePanelProps {
   themeColor: string;
   secondaryThemeColor: string;
   onSeek: (time: number) => void;
+  resolveAssetSrc: (src: string) => string | undefined;
   onUpdateSubtitle: (id: string, updates: Partial<SubtitleItem>) => void;
   onDuplicateSubtitle: (id: string) => void | Promise<void>;
   onDeleteSubtitle: (id: string) => void | Promise<void>;
@@ -161,7 +164,7 @@ const getSpeakerIndicatorStyle = (speaker: SharedChatSpeaker | undefined, isDark
   };
 };
 
-export const SubtitlePanel = memo(function SubtitlePanel({ subtitles, speakers, currentTime, activeSubtitleId, activePlayingSubtitleIds, isDarkMode, language, themeColor, secondaryThemeColor, onSeek, onUpdateSubtitle, onDuplicateSubtitle, onDeleteSubtitle, onBulkDeleteSubtitles, onBulkUpdateSpeaker, onBulkUpdateVisibility, onCreateBubbleSnapshot, editingSub, setEditingSub, compactMode, onCompactModeChange, projectPath = null, projectAssetsCacheEnabled = false, showToast }: SubtitlePanelProps) {
+export const SubtitlePanel = memo(function SubtitlePanel({ subtitles, speakers, currentTime, activeSubtitleId, activePlayingSubtitleIds, isDarkMode, language, themeColor, secondaryThemeColor, onSeek, onUpdateSubtitle, onDuplicateSubtitle, onDeleteSubtitle, onBulkDeleteSubtitles, onBulkUpdateSpeaker, onBulkUpdateVisibility, onCreateBubbleSnapshot, editingSub, setEditingSub, compactMode, onCompactModeChange, projectPath = null, projectAssetsCacheEnabled = false, showToast, resolveAssetSrc }: SubtitlePanelProps) {
   const t = (key: string, vars?: Record<string, string | number>) => translate(language, key, vars);
   const uiTheme = createThemeTokens(themeColor, isDarkMode);
   const secondaryTextColor = getSecondaryTextColor(secondaryThemeColor, isDarkMode);
@@ -225,10 +228,8 @@ export const SubtitlePanel = memo(function SubtitlePanel({ subtitles, speakers, 
   } | null>(null);
   const [editModalSubtitleId, setEditModalSubtitleId] = useState<string | null>(null);
   const [speakerModalSubtitleId, setSpeakerModalSubtitleId] = useState<string | null>(null);
-  const [modalEditForm, setModalEditForm] = useState<{ start: string; end: string; text: string; visible: boolean; clearBubblesBefore: boolean }>({ start: '', end: '', text: '', visible: true, clearBubblesBefore: false });
   const [modalSpeakerId, setModalSpeakerId] = useState('');
   const editTextareaRef = useRef<HTMLTextAreaElement | null>(null);
-  const modalEditTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const subtitleIndexMap = useMemo(
     () => new Map(subtitles.map((subtitle, index) => [subtitle.id, index + 1])),
     [subtitles]
@@ -248,7 +249,7 @@ export const SubtitlePanel = memo(function SubtitlePanel({ subtitles, speakers, 
   const pendingSpeakerName = pendingBulkAction?.type === 'speaker'
     ? (speakers[pendingBulkAction.speakerId]?.name || pendingBulkAction.speakerId)
     : '';
-  const editModalSubtitle = useMemo(() => subtitles.find((sub) => sub.id === editModalSubtitleId) ?? null, [editModalSubtitleId, subtitles]);
+  const editIndex = editModalSubtitleId === null ? -1 : (subtitleIndexMap.get(editModalSubtitleId) ?? 0) - 1;
   const speakerModalSubtitle = useMemo(() => subtitles.find((sub) => sub.id === speakerModalSubtitleId) ?? null, [speakerModalSubtitleId, subtitles]);
   const handleSelectAll = useCallback(() => {
     setSelectedSubtitleIds(subtitles.map((sub) => sub.id));
@@ -560,9 +561,10 @@ export const SubtitlePanel = memo(function SubtitlePanel({ subtitles, speakers, 
 
   const formatTime = (seconds: number) => {
     if (!Number.isFinite(seconds) || seconds < 0) return '00:00.00';
-    const m = Math.floor(seconds / 60);
-    const s = Math.floor(seconds % 60);
-    const cs = Math.floor((seconds % 1) * 100);
+    const ticks = Math.round(seconds * 100);
+    const m = Math.floor(ticks / 6000);
+    const s = Math.floor(ticks / 100) % 60;
+    const cs = ticks % 100;
     return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}.${cs.toString().padStart(2, '0')}`;
   };
 
@@ -628,14 +630,7 @@ export const SubtitlePanel = memo(function SubtitlePanel({ subtitles, speakers, 
   const openEditModal = (sub: SubtitleItem) => {
     setFocusedSubtitleId(sub.id);
     setEditModalSubtitleId(sub.id);
-    setModalEditForm({
-      start: sub.start.toFixed(2),
-      end: sub.end.toFixed(2),
-      text: sub.text,
-      visible: sub.visible !== false,
-      clearBubblesBefore: sub.clearBubblesBefore === true,
-    });
-    if (setEditingSub) setEditingSub({ id: sub.id, start: sub.start, end: sub.end, text: sub.text });
+    setEditingSub?.({ id: sub.id, start: sub.start, end: sub.end, text: sub.text });
   };
 
   const openSpeakerModal = (sub: SubtitleItem) => {
@@ -673,24 +668,19 @@ export const SubtitlePanel = memo(function SubtitlePanel({ subtitles, speakers, 
     }
   };
 
-  const saveModalEdit = () => {
-    if (!editModalSubtitle) return;
-    const newStart = parseTimeInput(modalEditForm.start);
-    const newEnd = parseTimeInput(modalEditForm.end);
-    if (newStart === null || newEnd === null || newStart < 0 || newEnd < newStart) {
-      return;
-    }
-    onUpdateSubtitle(editModalSubtitle.id, {
-      start: newStart,
-      end: newEnd,
-      duration: Number((newEnd - newStart).toFixed(2)),
-      text: modalEditForm.text,
-      visible: modalEditForm.visible,
-      clearBubblesBefore: modalEditForm.clearBubblesBefore,
-    });
-    setEditModalSubtitleId(null);
-    if (setEditingSub) setEditingSub(null);
-  };
+  const editButton = (sub: SubtitleItem) => !multiSelectMode && (
+    <button
+      type="button"
+      className={`subtitle-edit-button ${compactMode ? 'sticky right-1 ml-auto' : ''} z-20 flex size-7 shrink-0 items-center justify-center rounded-md border`}
+      style={{ backgroundColor: uiTheme.panelBgElevated, borderColor: `${secondaryThemeColor}55`, color: secondaryTextColor }}
+      aria-label={t('subtitle.contextEdit')}
+      title={t('subtitle.contextEdit')}
+      onClick={(event) => { event.stopPropagation(); openEditModal(sub); }}
+      onDoubleClick={(event) => event.stopPropagation()}
+    >
+      <Pencil size={14} />
+    </button>
+  );
 
   const saveSpeakerModal = () => {
     if (!speakerModalSubtitle || !modalSpeakerId) return;
@@ -953,7 +943,7 @@ export const SubtitlePanel = memo(function SubtitlePanel({ subtitles, speakers, 
                         onClick={(event) => handleSubtitleListClick(sub, event)}
                         onContextMenu={(event) => openSubtitleContextMenu(sub, event)}
                         onKeyDown={(event) => {
-                          if (event.key !== 'Enter' && event.key !== ' ') {
+                          if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) {
                             return;
                           }
                           event.preventDefault();
@@ -1034,6 +1024,7 @@ export const SubtitlePanel = memo(function SubtitlePanel({ subtitles, speakers, 
                         >
                           <span className="whitespace-nowrap opacity-90">{sub.text.replace(/\r?\n/g, ' ')}</span>
                         </Tooltip>
+                        {editButton(sub)}
                       </div>
                     );
                   })}
@@ -1165,6 +1156,7 @@ export const SubtitlePanel = memo(function SubtitlePanel({ subtitles, speakers, 
                             <Trash2 size={10} />
                           </button>
                         ) : null}
+                        {editButton(sub)}
                       </div>
                     </div>
                     
@@ -1253,6 +1245,7 @@ export const SubtitlePanel = memo(function SubtitlePanel({ subtitles, speakers, 
                       />
                     </div>
                     
+                    <SubtitleFormatBar editor={editTextareaRef} language={language} theme={uiTheme} />
                     <textarea
                       ref={editTextareaRef}
                       data-paste-owner={`inline:${inlineEditingId ?? ''}`}
@@ -1271,9 +1264,6 @@ export const SubtitlePanel = memo(function SubtitlePanel({ subtitles, speakers, 
                         }
                       }}
                     />
-                    <div className="mt-1 text-[0.625rem] leading-4" style={{ color: uiTheme.textMuted }}>
-                      {t('subtitle.markdownHint')}
-                    </div>
                     <label className="flex items-start gap-2 text-[0.6875rem]" style={{ color: uiTheme.textMuted }}>
                       <input
                         type="checkbox"
@@ -1618,47 +1608,22 @@ export const SubtitlePanel = memo(function SubtitlePanel({ subtitles, speakers, 
         </div>,
         document.body
       ) : null}
-      {editModalSubtitle ? (
-        <Dialog aria-label={t('subtitle.contextEdit')} onClose={() => setEditModalSubtitleId(null)} className="absolute inset-0 z-40 flex items-center justify-center bg-black/55 backdrop-blur-sm p-4">
-          <div className="w-full max-w-2xl overflow-hidden rounded-[28px] border shadow-2xl" style={{ background: `linear-gradient(180deg, ${uiTheme.panelBgElevated} 0%, ${uiTheme.panelBg} 68%, ${rgba(secondaryThemeColor, isDarkMode ? 0.12 : 0.08)} 100%)`, borderColor: rgba(secondaryThemeColor, isDarkMode ? 0.32 : 0.26), color: uiTheme.text }}>
-            <div className="flex items-start justify-between gap-4 border-b px-6 py-5" style={{ borderColor: uiTheme.border, backgroundColor: rgba(themeColor, isDarkMode ? 0.1 : 0.06) }}>
-              <div>
-                <h3 className="text-xl font-semibold">{t('subtitle.contextEdit')}</h3>
-                <p className="mt-1 text-sm" style={{ color: uiTheme.textMuted }}>{t('subtitle.contextEditHint')}</p>
-              </div>
-              <button type="button" onClick={() => setEditModalSubtitleId(null)} className="rounded-full p-2" style={{ backgroundColor: rgba(themeColor, isDarkMode ? 0.16 : 0.08) }}>
-                <X size={18} />
-              </button>
-            </div>
-            <div className="space-y-4 px-6 py-6">
-              <div className="grid gap-3 md:grid-cols-2">
-                <TimeInput language={language} field="start" start={parseTimeInput(modalEditForm.start) ?? 0} end={parseTimeInput(modalEditForm.end) ?? Infinity} value={modalEditForm.start} onValueChange={(value) => setModalEditForm(prev => ({ ...prev, start: value }))} className="rounded-xl border px-3 py-2 text-sm outline-none" style={{ backgroundColor: uiTheme.inputBg, borderColor: rgba(themeColor, 0.24), color: uiTheme.text }} />
-                <TimeInput language={language} field="end" start={parseTimeInput(modalEditForm.start) ?? 0} end={parseTimeInput(modalEditForm.end) ?? Infinity} value={modalEditForm.end} onValueChange={(value) => setModalEditForm(prev => ({ ...prev, end: value }))} className="rounded-xl border px-3 py-2 text-sm outline-none" style={{ backgroundColor: uiTheme.inputBg, borderColor: rgba(themeColor, 0.24), color: uiTheme.text }} />
-              </div>
-              <div className="space-y-1.5">
-                <textarea ref={modalEditTextareaRef} data-paste-owner={`modal:${editModalSubtitleId ?? ''}`} value={modalEditForm.text} onChange={(e) => setModalEditForm((prev) => ({ ...prev, text: e.target.value }))} onPaste={handleEditorPaste} onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); saveModalEdit(); } }} className="min-h-[12rem] w-full rounded-2xl border px-3 py-3 text-sm outline-none resize-y" style={{ backgroundColor: uiTheme.inputBg, borderColor: rgba(themeColor, 0.24), color: uiTheme.text }} />
-                <div className="text-[0.6875rem] leading-5" style={{ color: uiTheme.textMuted }}>{t('subtitle.markdownHint')}</div>
-                <div className="text-[0.6875rem]" style={{ color: uiTheme.textMuted }}>{t('subtitle.imagePasteHint')}</div>
-              </div>
-              <label className="flex items-center gap-2 text-sm" style={{ color: uiTheme.textMuted }}>
-                <input type="checkbox" checked={modalEditForm.visible} onChange={(e) => setModalEditForm((prev) => ({ ...prev, visible: e.target.checked }))} style={{ accentColor: secondaryThemeColor }} />
-                {t('subtitle.visibleOne')}
-              </label>
-              <label className="flex items-start gap-2 text-sm" style={{ color: uiTheme.textMuted }}>
-                <input type="checkbox" checked={modalEditForm.clearBubblesBefore} onChange={(e) => setModalEditForm((prev) => ({ ...prev, clearBubblesBefore: e.target.checked }))} style={{ accentColor: secondaryThemeColor }} />
-                <span>
-                  <span className="block">{t('subtitle.clearBubblesBefore')}</span>
-                  <span className="block text-xs opacity-75">{t('subtitle.clearBubblesBeforeHint')}</span>
-                </span>
-              </label>
-            </div>
-            <div className="flex justify-end gap-2 border-t px-6 py-4" style={{ borderColor: uiTheme.border }}>
-              <button type="button" onClick={() => setEditModalSubtitleId(null)} className="rounded-xl border px-4 py-2 text-sm" style={{ borderColor: uiTheme.border, backgroundColor: uiTheme.panelBgSubtle, color: uiTheme.textMuted }}>{t('common.cancel')}</button>
-              <button type="button" onClick={saveModalEdit} className="rounded-xl px-4 py-2 text-sm text-white" style={{ backgroundColor: secondaryThemeColor }}>{t('subtitle.save')}</button>
-            </div>
-          </div>
-        </Dialog>
-      ) : null}
+      {editIndex >= 0 && (
+        <SubtitleEditor
+          subtitles={subtitles} index={editIndex} speakers={allSpeakerOptions}
+          language={language} isDarkMode={isDarkMode} themeColor={themeColor} secondaryThemeColor={secondaryThemeColor}
+          resolveAssetSrc={resolveAssetSrc} onPaste={handleEditorPaste} onUpdate={onUpdateSubtitle}
+          onNavigate={(target) => {
+            if (target) {
+              openEditModal(target);
+              scrollToSubtitle(target.id);
+            } else {
+              setEditModalSubtitleId(null);
+              setEditingSub?.(null);
+            }
+          }}
+        />
+      )}
       {speakerModalSubtitle ? (
         <Dialog aria-label={t('subtitle.contextChangeSpeaker')} onClose={() => setSpeakerModalSubtitleId(null)} className="absolute inset-0 z-40 flex items-center justify-center bg-black/55 backdrop-blur-sm p-4">
           <div className="w-full max-w-xl overflow-hidden rounded-[28px] border shadow-2xl" style={{ background: `linear-gradient(180deg, ${uiTheme.panelBgElevated} 0%, ${uiTheme.panelBg} 68%, ${rgba(secondaryThemeColor, isDarkMode ? 0.12 : 0.08)} 100%)`, borderColor: rgba(secondaryThemeColor, isDarkMode ? 0.32 : 0.26), color: uiTheme.text }}>

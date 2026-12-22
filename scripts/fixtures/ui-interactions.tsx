@@ -249,6 +249,31 @@ export async function runUiInteractionTests() {
       click(cancelUpload()); await settle();
       assert(document.body.textContent?.includes(t('biliup.phase.cancelled')) && cancelUpload().disabled, 'Cancelling stops the upload and disables the button');
       results.push('biliup：上传中可取消，空闲、登录及取消后不可取消上传');
+
+      function OpenUpload() {
+        const { open } = useBiliupActions();
+        return <button onClick={open}>Open upload</button>;
+      }
+      await render(<BiliupProvider key="background-progress"><OpenUpload /></BiliupProvider>);
+      const uploading = { ...idleBiliupState, kind: 'upload', busy: true, phase: 'uploading' } as const;
+      await emitBiliupState({ ...uploading, progress: 14 });
+      click(button('Open upload')); await settle();
+      const activeDialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+      key(activeDialog, 'Escape'); await settle();
+      assert(document.body.textContent?.includes(translate('zh-CN', 'biliup.backgroundUpload')), 'Closing must explain how to resume viewing upload progress');
+      await emitBiliupState({ ...uploading, progress: 62 });
+      click(button('Open upload')); await settle();
+      assert(document.querySelector('[role="dialog"] [role="progressbar"]')?.getAttribute('aria-valuenow') === '62', 'Reopening must show the latest background progress');
+      const completed = { ...idleBiliupState, kind: 'upload', phase: 'success', bvid: 'BV1abC2deF34' } as const;
+      for (const status of ['checking', 'pending', 'retrying', 'accessible', 'timeout'] as const) {
+        await emitBiliupState({ ...completed, submissionChecks: [{ bvid: completed.bvid, status, attempt: 3, updatedAt: Date.now() }] });
+        const label = [...document.querySelectorAll('[role="dialog"] label')].find(el => el.textContent?.includes(translate('zh-CN', 'biliup.checkSubmission')));
+        const feedback = label?.nextElementSibling?.textContent;
+        assert(feedback?.includes(completed.bvid) && feedback.includes('第 3 次检查') && feedback.includes(translate('zh-CN', `biliup.review.${status}`)), `Missing review update: ${status}`);
+      }
+      assert(notifications.length === 1, 'Review updates must not repeat the upload notification');
+      notifications.length = 0;
+      results.push('biliup：关闭提示、后台进度恢复和审核检查更新');
       installBiliupMock('Synthetic upload');
       await render(<BiliupProvider key="biliup-upload-failure">{exportModal}</BiliupProvider>);
       await emitBiliupState({ ...idleBiliupState, kind: 'upload', busy: true, phase: 'uploading' });

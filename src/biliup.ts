@@ -144,7 +144,14 @@ export interface BiliupLineTestResult {
   error?: 'tls' | 'network';
 }
 export type BiliupPhase = 'idle' | 'starting' | 'qr' | 'country' | 'phone' | 'captcha' | 'captchaChallenge' | 'captchaValidate' | 'code' | 'uploading' | 'success' | 'failed' | 'cancelled';
+export interface SubmissionCheck {
+  bvid: string;
+  status: 'checking' | 'pending' | 'retrying' | 'accessible' | 'timeout';
+  attempt: number;
+  updatedAt: number;
+}
 export interface BiliupState {
+  submissionChecks: SubmissionCheck[];
   busy: boolean;
   kind: 'login' | 'upload' | null;
   phase: BiliupPhase;
@@ -217,6 +224,7 @@ export function getBiliupPostUploadOptions(preferences: BiliupPreferences, proje
   };
 }
 export const idleBiliupState: BiliupState = {
+  submissionChecks: [],
   busy: false, kind: null, phase: 'idle', logs: [], progress: null, progressText: '', qrImage: null, captchaUrl: null, captchaStatus: '',
 };
 export const newBiliupTemplate = (): BiliupTemplate => ({
